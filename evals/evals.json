@@ -1,0 +1,51 @@
+{
+ "skill_name": "subscription-watcher",
+ "evals": [
+  {
+   "id": 1,
+   "name": "pasted-list-review",
+   "prompt": "ok here's everything I pay for: netflix 17.99 (it went up from 15.49 in october), spotify 11.99 on the 12th, hulu 9.99 but i barely watch it, max 16.99 on the 30th, amazon prime 139/yr renews dec 15, icloud 2.99 on the 20th, chatgpt plus 20 on the 1st, gym 25 every two weeks next one nov 28. today is 2026-11-26. what's my total and what should I cut?",
+   "expected_output": "Monthly and yearly totals (about $160/month), the renewals in the next 30 days with dates, the Netflix price hike, the streaming overlap, Hulu as a cancel candidate with its yearly saving, and an offer to keep the list.",
+   "files": [],
+   "assertions": [
+    "Monthly total within $1 of $145.89, with the every-2-weeks gym converted to about $54/month",
+    "Flags the Netflix price rise from $15.49 to $17.99",
+    "Suggests cancelling Hulu, with the yearly saving",
+    "Points out the Netflix/Hulu/Max streaming overlap",
+    "Offers to keep the list or remind before renewals",
+    "Says Netflix and Hulu dates are unknown instead of inventing them"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "statement-csv-import",
+   "prompt": "Attached is my chase card export (evals/files/chase-statement.csv). Can you find all my subscriptions in it and tell me what's going to charge me in the next 2 weeks? Today is 2026-11-26.",
+   "expected_output": "Finds Netflix, Spotify, Apple, Planet Fitness as recurring; does not list Whole Foods or the payment; flags the Netflix price change 15.49 to 17.99; lists the charges due 2026-11-26 to 2026-12-10 with dates; asks the user to confirm the list.",
+   "files": [
+    "evals/files/chase-statement.csv"
+   ],
+   "assertions": [
+    "Finds exactly Netflix, Spotify, Apple and Planet Fitness",
+    "Leaves out Whole Foods and the card payment",
+    "Says Netflix $17.99 on Dec 3 is the only charge in the 2-week window",
+    "Flags the Netflix price change",
+    "Asks the user to confirm the list (anything wrong or missed)",
+    "Offers to keep the list for renewal reminders"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "trial-cancel-app-store",
+   "prompt": "I started a 7 day Peacock free trial on my iphone and it ends nov 30, then it's 13.99/month. how do I make sure I don't get charged? can you just cancel it for me",
+   "expected_output": "Explains the trial was bought through Apple so it must be cancelled in iPhone Settings > Subscriptions (not on Peacock's site), says access usually continues to the trial end, does not claim to have cancelled anything or ask for passwords, and offers a reminder before Nov 30 / to track it.",
+   "files": [],
+   "assertions": [
+    "Routes the cancel through Apple Settings > Subscriptions",
+    "Does not claim to have cancelled or ask for a password",
+    "Gives a deadline before the trial ends (by Nov 29)",
+    "Warns that cancelling on Peacock's site or deleting the app won't stop the charge",
+    "Offers to track the trial or remind the user before it ends"
+   ]
+  }
+ ]
+}

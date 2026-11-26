@@ -1,0 +1,387 @@
+<title>Subscriptions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a monthly ledger. Totals strip, a 30-day renewal runway, the list sorted by next charge, then add form and settings. */
+:root {
+  --bg: #f6f5f1; --surface: #ffffff; --fg: #1d1c1a; --muted: #625f58; --line: #e2dfd7;
+  --accent: #3b4fd8; --accent-soft: #e6e9fb; --warn: #a15c07; --warn-soft: #fbefdc;
+  --bad: #b42318; --bad-soft: #fde8e6; --ok: #1f7a4d; --ok-soft: #e2f3ea;
+  --display: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121212; --surface: #1b1b1a; --fg: #ecebe7; --muted: #a29f97; --line: #2e2d2a;
+  --accent: #8d9cff; --accent-soft: #23284a; --warn: #f2b25c; --warn-soft: #3a2a12;
+  --bad: #ff8a7a; --bad-soft: #3a1915; --ok: #6fd3a0; --ok-soft: #14301f; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121212; --surface: #1b1b1a; --fg: #ecebe7; --muted: #a29f97; --line: #2e2d2a;
+  --accent: #8d9cff; --accent-soft: #23284a; --warn: #f2b25c; --warn-soft: #3a2a12;
+  --bad: #ff8a7a; --bad-soft: #3a1915; --ok: #6fd3a0; --ok-soft: #14301f; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font-family: var(--display); font-size: 15px; line-height: 1.5; margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px }
+main { max-width: 1000px; margin: 0 auto; display: grid; gap: 28px }
+h1 { font-size: 1.9rem; margin: 0; letter-spacing: -0.02em }
+h2 { font-size: 0.95rem; margin: 0; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600 }
+.sub { color: var(--muted); margin: 4px 0 0 }
+.top { display: grid; gap: 16px }
+.totals { display: flex; flex-wrap: wrap; gap: 8px }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 120px; flex: 1 1 120px }
+.stat b { display: block; font-family: var(--mono); font-size: 1.4rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.stat span { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted) }
+.stat.over b { color: var(--bad) }
+.note { padding: 10px 14px; border-radius: 8px; background: var(--warn-soft); border: 1px solid var(--line) }
+.runway { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px }
+.track { position: relative; height: 64px; border-bottom: 1px solid var(--line) }
+.tick { position: absolute; bottom: -18px; font-size: 0.7rem; color: var(--muted); transform: translateX(-50%); white-space: nowrap; font-family: var(--mono) }
+.dot { position: absolute; bottom: 0; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; max-width: 90px }
+.dot i { width: 10px; border-radius: 3px 3px 0 0; background: var(--accent); display: block }
+.dot.trial i { background: var(--warn) }
+.dot small { font-size: 0.68rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px }
+.runway-empty { color: var(--muted); font-size: 0.9rem }
+.cats { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--line) }
+.cats span { display: block; height: 100% }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; color: var(--muted) }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0 }
+.list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0 }
+.row { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid;
+  grid-template-columns: 1fr auto; gap: 6px 16px; align-items: center; min-width: 0 }
+.row.soon { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset }
+.row.trial-soon { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn) inset }
+.row.dim { opacity: 0.62 }
+.who { min-width: 0; display: grid; gap: 2px }
+.name { font-weight: 600; font-size: 1.02rem; overflow-wrap: anywhere }
+.name a { color: inherit }
+.meta { font-size: 0.8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px }
+.cost { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums }
+.cost b { font-size: 1.15rem; display: block }
+.cost span { font-size: 0.76rem; color: var(--muted) }
+.pill { font-size: 0.7rem; padding: 1px 8px; border-radius: 999px; font-weight: 600; background: var(--accent-soft); color: var(--accent); font-family: var(--display) }
+.pill.warn { background: var(--warn-soft); color: var(--warn) } .pill.bad { background: var(--bad-soft); color: var(--bad) }
+.pill.ok { background: var(--ok-soft); color: var(--ok) } .pill.mute { background: var(--line); color: var(--muted) }
+.actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+button { font: inherit; font-size: 0.8rem; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 5px 10px; cursor: pointer }
+button:hover { border-color: var(--accent) }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600 }
+button.danger { color: var(--bad) }
+button:disabled { opacity: 0.5; cursor: default }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+input, select { font: inherit; font-size: 0.9rem; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 7px 9px; min-width: 0; width: 100%; height: 38px }
+input.num { font-family: var(--mono) }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px }
+.form { display: grid; grid-template-columns: 2fr 1fr 1fr 1.2fr 1.2fr auto; gap: 8px; align-items: end }
+.settings { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; align-items: end }
+label { display: grid; gap: 4px; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; min-width: 0 }
+.edit { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 8px; align-items: end }
+.empty { border: 1px dashed var(--line); border-radius: 10px; padding: 28px; text-align: center; color: var(--muted) }
+.empty code, .hint code { font-family: var(--mono); background: var(--bg); padding: 1px 5px; border-radius: 4px; color: var(--fg) }
+.hint { font-size: 0.82rem; color: var(--muted); margin: 0 }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 0.85rem }
+@media (max-width: 760px) {
+  .form, .settings, .edit { grid-template-columns: 1fr 1fr } .form label:first-child { grid-column: 1 / -1 }
+  .row { grid-template-columns: 1fr } .cost { text-align: left } }
+</style>
+
+<main>
+  <header class="top">
+    <div>
+      <h1>Subscriptions</h1>
+      <p class="sub">What you pay, when it renews, and what changed. Claude never cancels anything without your yes in chat.</p>
+    </div>
+    <div class="totals" aria-live="polite">
+      <div class="stat" id="st-month"><b id="s-month">–</b><span>Per month</span></div>
+      <div class="stat"><b id="s-year">–</b><span>Per year</span></div>
+      <div class="stat"><b id="s-active">0</b><span>Active</span></div>
+      <div class="stat"><b id="s-soon">0</b><span>Renew in 7 days</span></div>
+    </div>
+  </header>
+
+  <div class="note" id="status" hidden></div>
+
+  <section class="runway" aria-labelledby="h-run">
+    <h2 id="h-run">Next 30 days</h2>
+    <div class="track" id="track" role="img" aria-label="Upcoming renewals"></div>
+    <div style="height:14px"></div>
+    <p class="runway-empty" id="run-empty" hidden>Nothing renews in the next 30 days.</p>
+  </section>
+
+  <section aria-labelledby="h-cat" class="panel" id="cat-panel" hidden>
+    <h2 id="h-cat">Where it goes (monthly)</h2>
+    <div class="cats" id="cats"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section aria-labelledby="h-list" style="display:grid;gap:12px">
+    <h2 id="h-list">All subscriptions</h2>
+    <ul class="list" id="list"></ul>
+    <div class="empty" id="empty">
+      <p><strong>No subscriptions yet.</strong></p>
+      <p>Add one below, or paste a list or a card statement to Claude: <code>here are my subscriptions: Netflix 17.99, Spotify 11.99, Prime yearly 139</code>.</p>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-add">
+    <h2 id="h-add">Add a subscription</h2>
+    <form class="form" id="add-form">
+      <label>Name<input id="a-name" required placeholder="Netflix" maxlength="60"></label>
+      <label>Amount<input id="a-amt" class="num" type="number" min="0" step="0.01" required placeholder="17.99"></label>
+      <label>Every<select id="a-cycle"><option value="monthly">Month</option><option value="yearly">Year</option><option value="quarterly">3 months</option><option value="semiannual">6 months</option><option value="weekly">Week</option></select></label>
+      <label>Next charge<input id="a-next" type="date"></label>
+      <label>Category<select id="a-cat"></select></label>
+      <button class="primary" type="submit" id="a-btn">Add</button>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="h-set">
+    <h2 id="h-set">Settings</h2>
+    <form class="settings" id="set-form">
+      <label>Currency<input id="t-cur" maxlength="3" placeholder="USD"></label>
+      <label>Monthly budget<input id="t-budget" class="num" type="number" min="0" step="1" placeholder="Optional"></label>
+      <label>Remind days before<input id="t-remind" class="num" type="number" min="0" max="30" step="1" placeholder="3"></label>
+      <button type="submit" id="t-btn">Save</button>
+    </form>
+    <p class="hint">No card numbers or passwords are stored here. Amounts in other currencies are shown separately, never converted.</p>
+  </section>
+</main>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let db = null, subs = [], settings = {}, canWrite = true, editing = null;
+  const CATS = ['streaming', 'music', 'cloud', 'software', 'news', 'fitness', 'food', 'gaming', 'learning', 'shopping', 'phone/internet', 'insurance', 'utilities', 'other'];
+  const COLORS = ['#3b4fd8', '#d9480f', '#2b8a3e', '#ae3ec9', '#1098ad', '#e67700', '#c2255c', '#5c7cfa', '#74b816', '#868e96', '#0b7285', '#a61e4d', '#5f3dc4', '#495057'];
+  const LIVE = ['active', 'trial'];
+  $('a-cat').innerHTML = CATS.map(c => `<option value="${c}">${c}</option>`).join('');
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e };
+  const toast = (m) => { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600) };
+  const status = (m) => { $('status').textContent = m || ''; $('status').hidden = !m };
+  const fmt = (n, cur) => {
+    if (typeof n !== 'number' || !isFinite(n)) return '–';
+    try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur || settings.currency || 'USD' }).format(n) } catch { return n.toFixed(2) }
+  };
+  const safeUrl = (u) => (typeof u === 'string' && u.startsWith('https://')) ? u : null;
+  const today = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()) };
+  const parse = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null };
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const days = (a, b) => Math.round((b - a) / 86400000);
+  const short = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+  function cycle(c) {
+    c = String(c || 'monthly').toLowerCase();
+    const map = { weekly: ['d', 7], biweekly: ['d', 14], monthly: ['m', 1], quarterly: ['m', 3], semiannual: ['m', 6], yearly: ['m', 12], annual: ['m', 12] };
+    if (map[c]) return map[c];
+    const m = /every (\d+) (day|week|month|year)s?/.exec(c);
+    if (m) return { day: ['d', +m[1]], week: ['d', 7 * m[1]], month: ['m', +m[1]], year: ['m', 12 * m[1]] }[m[2]];
+    return ['m', 1];
+  }
+  const perMonth = (s) => { const [k, n] = cycle(s.cycle); return (+s.amount || 0) * (k === 'd' ? 365.25 / 12 / n : 1 / n) };
+  function step(d, k, n, anchor) {
+    if (k === 'd') return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+    const y = d.getFullYear(), m = d.getMonth() + n, last = new Date(y, m + 1, 0).getDate();
+    return new Date(y, m, Math.min(anchor, last));
+  }
+  // Same rule as scripts/subs.py: a past renewal date rolls forward by the cycle (display only; Claude saves it on the next check).
+  function nextDate(s) {
+    let d = parse(s.nextRenewal); if (!d) return null;
+    if (!LIVE.includes(s.status || 'active')) return d;
+    const [k, n] = cycle(s.cycle), anchor = +s.billingDay || d.getDate(), t = today();
+    for (let i = 0; d < t && i < 600; i++) d = step(d, k, n, anchor);
+    return d;
+  }
+  function hike(s) {
+    const h = (Array.isArray(s.priceHistory) ? s.priceHistory : []).filter(x => typeof x?.amount === 'number');
+    if (h.length < 2) return null;
+    const a = h[h.length - 2].amount, b = h[h.length - 1].amount;
+    return b > a + 0.004 ? { from: a, to: b, pct: a ? Math.round((b - a) / a * 100) : null } : null;
+  }
+
+  function render() {
+    const t = today(), remind = Number.isFinite(+settings.remindDays) && settings.remindDays !== '' && settings.remindDays != null ? +settings.remindDays : 3;
+    const rows = subs.map(s => ({ s, next: nextDate(s), trialEnd: s.status === 'trial' ? parse(s.trialEnds) : null, live: LIVE.includes(s.status || 'active') }));
+    rows.sort((a, b) => (b.live - a.live) || ((a.trialEnd || a.next || 9e15) - (b.trialEnd || b.next || 9e15)) || String(a.s.name).localeCompare(String(b.s.name)));
+
+    // totals per currency
+    const tot = {};
+    rows.filter(r => r.live).forEach(r => { const c = r.s.currency || settings.currency || 'USD'; tot[c] = (tot[c] || 0) + perMonth(r.s) });
+    const curs = Object.keys(tot);
+    $('s-month').textContent = curs.length ? curs.map(c => fmt(tot[c], c)).join(' + ') : '–';
+    $('s-year').textContent = curs.length ? curs.map(c => fmt(tot[c] * 12, c)).join(' + ') : '–';
+    $('s-active').textContent = rows.filter(r => r.live).length;
+    $('s-soon').textContent = rows.filter(r => r.live && r.next && days(t, r.next) <= 7).length;
+    const main = settings.currency || curs[0], budget = +settings.monthlyBudget;
+    const over = budget > 0 && tot[main] > budget;
+    $('st-month').classList.toggle('over', over);
+    $('st-month').title = over ? `Over your ${fmt(budget, main)} budget by ${fmt(tot[main] - budget, main)}` : '';
+    if (over) status(`You're ${fmt(tot[main] - budget, main)} a month over your ${fmt(budget, main)} budget.`); else if ($('status').dataset.kind !== 'conn') status('');
+
+    // runway
+    const track = $('track'); track.replaceChildren();
+    const ev = [];
+    rows.filter(r => r.live).forEach(r => {
+      const d = r.trialEnd || r.next; if (!d) return; const dd = days(t, d);
+      if (dd >= 0 && dd <= 30) ev.push({ d: dd, name: r.s.name, amt: +r.s.amount || 0, trial: !!r.trialEnd, cur: r.s.currency });
+    });
+    $('run-empty').hidden = ev.length > 0; track.hidden = ev.length === 0;
+    const maxAmt = Math.max(1, ...ev.map(e => e.amt));
+    [0, 7, 14, 21, 30].forEach(n => { const k = el('span', 'tick', n === 0 ? 'today' : short(new Date(t.getFullYear(), t.getMonth(), t.getDate() + n))); k.style.left = `calc(${n / 30 * 100}% * 0.94 + 3%)`; track.append(k) });
+    const lastX = {};
+    ev.sort((a, b) => a.d - b.d).forEach(e => {
+      const x = e.d / 30 * 94 + 3, dot = el('div', 'dot' + (e.trial ? ' trial' : ''));
+      dot.style.left = x + '%'; const bar = el('i'); bar.style.height = Math.max(10, Math.round(Math.sqrt(e.amt / maxAmt) * 40)) + 'px';
+      const near = Object.values(lastX).some(v => Math.abs(v - x) < 9); lastX[e.name + e.d] = x;
+      const lab = el('small', null, near ? '' : e.name); dot.title = `${e.name}: ${fmt(e.amt, e.cur)} ${e.trial ? 'trial ends' : 'renews'} in ${e.d} d`;
+      dot.append(lab, bar); track.append(dot);
+    });
+    track.setAttribute('aria-label', ev.length ? ev.map(e => `${e.name} ${e.trial ? 'trial ends' : 'renews'} in ${e.d} days`).join('; ') : 'No renewals in the next 30 days');
+
+    // categories
+    const cats = {};
+    rows.filter(r => r.live && (r.s.currency || settings.currency || 'USD') === main).forEach(r => { const c = r.s.category || 'other'; cats[c] = (cats[c] || 0) + perMonth(r.s) });
+    const ck = Object.keys(cats).sort((a, b) => cats[b] - cats[a]), sum = ck.reduce((a, c) => a + cats[c], 0);
+    $('cat-panel').hidden = ck.length < 2; $('cats').replaceChildren(); $('legend').replaceChildren();
+    ck.forEach(c => {
+      const col = COLORS[Math.max(0, CATS.indexOf(c)) % COLORS.length] || COLORS[13];
+      const seg = el('span'); seg.style.width = (cats[c] / sum * 100) + '%'; seg.style.background = col; seg.title = `${c}: ${fmt(cats[c], main)}/mo`; $('cats').append(seg);
+      const lg = el('span'); const sw = el('i'); sw.style.background = col; lg.append(sw, `${c} ${fmt(cats[c], main)}`); $('legend').append(lg);
+    });
+
+    // list
+    const list = $('list'); list.replaceChildren();
+    const catCount = {}; rows.filter(r => r.live && r.s.category).forEach(r => catCount[r.s.category] = (catCount[r.s.category] || 0) + 1);
+    rows.forEach(r => list.append(row(r, t, remind, catCount)));
+    $('empty').hidden = rows.length > 0;
+  }
+
+  function row({ s, next, trialEnd, live }, t, remind, catCount) {
+    const li = el('li', 'row'), cur = s.currency || settings.currency;
+    const dn = next ? days(t, next) : null, dt = trialEnd ? days(t, trialEnd) : null;
+    if (!live) li.classList.add('dim');
+    else if (dt != null && dt >= 0 && dt <= 7) li.classList.add('trial-soon');
+    else if (dn != null && dn <= remind) li.classList.add('soon');
+    const who = el('div', 'who'), name = el('div', 'name'), url = safeUrl(s.cancelUrl);
+    name.textContent = s.name || 'Untitled'; if (s.plan) name.append(el('span', null, ' · ' + s.plan));
+    const meta = el('div', 'meta');
+    const st = s.status || 'active';
+    const pills = { trial: ['Trial', 'warn'], paused: ['Paused', 'mute'], cancelling: ['Cancelling', 'mute'], cancelled: ['Cancelled', 'mute'] };
+    if (pills[st]) meta.append(el('span', 'pill ' + pills[st][1], pills[st][0]));
+    if (live && trialEnd) meta.append(el('span', 'pill warn', dt < 0 ? 'Trial ended' : dt === 0 ? 'Trial ends today' : `Trial ends ${short(trialEnd)}`));
+    else if (next) meta.append(el('span', null, st === 'cancelling' ? `Access until ${short(next)}` : !live ? `` : dn === 0 ? 'Renews today' : `Renews ${short(next)} · in ${dn} d`));
+    else if (live) meta.append(el('span', null, 'Next date unknown'));
+    if (s.category) meta.append(el('span', null, s.category));
+    const h = hike(s); if (live && h) meta.append(el('span', 'pill bad', `Up ${h.pct}% from ${fmt(h.from, cur)}`));
+    if (live && s.category && catCount[s.category] > 1) meta.append(el('span', 'pill', `${catCount[s.category]} in ${s.category}`));
+    if (/^(rarely|never)$/i.test(s.usage || '') && live) meta.append(el('span', 'pill warn', `Used ${s.usage}`));
+    if (s.notes) meta.append(el('span', null, s.notes));
+    who.append(name, meta);
+    const cost = el('div', 'cost'); const [k, n] = cycle(s.cycle);
+    const per = k === 'm' ? (n === 1 ? '/mo' : n === 12 ? '/yr' : `/${n} mo`) : (n % 7 === 0 ? (n === 7 ? '/wk' : `/${n / 7} wk`) : `/${n} d`);
+    cost.append(el('b', null, fmt(+s.amount, cur) + per));
+    if (!(k === 'm' && n === 1)) cost.append(el('span', null, `${fmt(perMonth(s), cur)}/mo`));
+    else cost.append(el('span', null, `${fmt(perMonth(s) * 12, cur)}/yr`));
+    li.append(who, cost);
+
+    if (canWrite) {
+      const acts = el('div', 'actions');
+      const btn = (label, fn, cls) => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; acts.append(b); return b };
+      btn('Edit', () => { editing = editing === s.id ? null : s.id; render() });
+      if (st === 'active' || st === 'trial') btn('Pause', () => patch(s.id, { status: 'paused' }, 'Paused'));
+      if (st === 'paused') btn('Resume', () => patch(s.id, { status: 'active' }, 'Resumed'));
+      if (live) btn('I cancelled it', () => patch(s.id, { status: 'cancelling', nextRenewal: next ? iso(next) : s.nextRenewal || null }, 'Marked as cancelling. Access runs to the next date.'));
+      if (url) { const a = el('a', null, 'Cancel page'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.style.fontSize = '0.8rem'; a.style.color = 'var(--accent)'; acts.append(a) }
+      const rm = btn('Remove', null, 'danger');
+      rm.onclick = () => {
+        rm.replaceWith(confirmBox(async () => { try { await db.doc('subs/' + s.id).delete(); toast('Removed') } catch { toast('Could not remove. Try again.') } }));
+      };
+      li.append(acts);
+      if (editing === s.id) li.append(editor(s));
+    }
+    return li;
+  }
+
+  function confirmBox(onYes) {
+    const box = el('span', 'actions'); box.style.gridColumn = 'auto';
+    box.append(el('span', 'hint', 'Remove it?'));
+    const y = el('button', 'danger', 'Yes, remove'); y.type = 'button'; y.onclick = onYes;
+    const n = el('button', null, 'Keep'); n.type = 'button'; n.onclick = render;
+    box.append(y, n); return box;
+  }
+
+  function editor(s) {
+    const f = el('form', 'edit');
+    const field = (label, input) => { const l = el('label', null, label); l.append(input); f.append(l); return input };
+    const amt = field('Amount', Object.assign(el('input', 'num'), { type: 'number', min: 0, step: '0.01', value: s.amount ?? '' }));
+    const nx = field('Next charge', Object.assign(el('input'), { type: 'date', value: (s.nextRenewal || '').slice(0, 10) }));
+    const us = field('How often used', el('select')); us.innerHTML = ['', 'often', 'sometimes', 'rarely', 'never'].map(u => `<option value="${u}">${u || '–'}</option>`).join(''); us.value = s.usage || '';
+    const cu = field('Cancel page (https)', Object.assign(el('input'), { type: 'url', value: s.cancelUrl || '', placeholder: 'https://' }));
+    const save = el('button', 'primary', 'Save'); save.type = 'submit'; f.append(save);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const p = { usage: us.value || null, cancelUrl: safeUrl(cu.value.trim()) };
+      const a = parseFloat(amt.value);
+      if (isFinite(a) && a !== +s.amount) {
+        const h = Array.isArray(s.priceHistory) ? [...s.priceHistory] : [];
+        if (!h.length && isFinite(+s.amount)) h.push({ d: s.nextRenewal || iso(today()), amount: +s.amount });
+        h.push({ d: nx.value || iso(today()), amount: a });
+        Object.assign(p, { amount: a, priceHistory: h.slice(-24) });
+      }
+      if (nx.value) { p.nextRenewal = nx.value; p.billingDay = parse(nx.value).getDate() }
+      editing = null; await patch(s.id, p, 'Saved');
+    };
+    return f;
+  }
+
+  async function patch(id, p, msg) {
+    if (!db) return;
+    const s = subs.find(x => x.id === id) || {};
+    const next = { ...s, ...p }; delete next.id;
+    next.monthly = Math.round(perMonth(next) * 100) / 100; next.yearly = Math.round(next.monthly * 1200) / 100;
+    next.updated = new Date().toISOString();
+    try { await db.doc('subs/' + id).update({ ...p, monthly: next.monthly, yearly: next.yearly, updated: next.updated }); if (msg) toast(msg) }
+    catch { toast('Could not save. Try again.') }
+  }
+
+  const slug = (s) => (String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'sub') + '-' + Math.random().toString(36).slice(2, 5);
+
+  $('add-form').addEventListener('submit', async (e) => {
+    e.preventDefault(); if (!db) { toast('Saving is not available in this view.'); return }
+    const name = $('a-name').value.trim(), amount = parseFloat($('a-amt').value);
+    if (!name || !isFinite(amount)) return;
+    const nx = $('a-next').value || null;
+    const doc = { name, amount, currency: settings.currency || 'USD', cycle: $('a-cycle').value, nextRenewal: nx, status: 'active',
+      category: $('a-cat').value, priceHistory: [{ d: nx || iso(today()), amount }], updated: new Date().toISOString() };
+    if (nx) doc.billingDay = parse(nx).getDate();
+    doc.monthly = Math.round(perMonth(doc) * 100) / 100; doc.yearly = Math.round(doc.monthly * 1200) / 100;
+    try { await db.doc('subs/' + slug(name)).set(doc); $('add-form').reset(); toast('Added') } catch { toast('Could not add. Try again.') }
+  });
+
+  $('set-form').addEventListener('submit', async (e) => {
+    e.preventDefault(); if (!db) return;
+    const cur = $('t-cur').value.trim().toUpperCase(), b = parseFloat($('t-budget').value), r = parseInt($('t-remind').value, 10);
+    const next = { currency: /^[A-Z]{3}$/.test(cur) ? cur : null, monthlyBudget: isFinite(b) ? b : null, remindDays: isFinite(r) ? r : null };
+    try { await db.doc('meta/settings').set({ ...settings, ...next }); toast('Settings saved') } catch { toast('Could not save settings.') }
+  });
+
+  function fillSettings() {
+    if (document.activeElement && document.activeElement.closest('#set-form')) return;
+    $('t-cur').value = settings.currency ?? ''; $('t-budget').value = settings.monthlyBudget ?? ''; $('t-remind').value = settings.remindDays ?? '';
+  }
+
+  render();
+  (async () => {
+    const api = window.claude && window.claude.use ? window.claude.use : null;
+    try { db = api ? await api('db') : null } catch { db = null }
+    if (!db) { status('Open this page in Claude to see your subscriptions.'); $('status').dataset.kind = 'conn'; canWrite = false; $('a-btn').disabled = true; $('t-btn').disabled = true; return }
+    try { const user = await api('user'); const c = await user?.can?.('data.write'); if (c === false) { canWrite = false; $('add-form').closest('section').hidden = true; $('set-form').closest('section').hidden = true } } catch {}
+    let loaded = false; const timer = setTimeout(() => { if (!loaded) { $('status').dataset.kind = 'conn'; status('Your list can’t be reached yet. It will appear when the connection returns.') } }, 10000);
+    db.collection('subs').onSnapshot((snap) => {
+      if (!snap.metadata.fromCache) { loaded = true; clearTimeout(timer); $('status').dataset.kind = ''; }
+      subs = snap.docs.map(d => ({ id: d.id, ...d.data() })); render();
+    }, () => { clearTimeout(timer); $('status').dataset.kind = 'conn'; status('The list stopped updating. Reload the page to reconnect.') });
+    db.doc('meta/settings').onSnapshot((s) => { settings = s.exists ? { ...s.data() } : {}; fillSettings(); render() }, () => {});
+  })();
+})();
+</script>
