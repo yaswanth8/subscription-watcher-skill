@@ -1,5 +1,6 @@
 """Tests for the subscription-watcher scripts. Run: python3 -m unittest discover -s tests -v"""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -73,6 +74,39 @@ class Subs(unittest.TestCase):
         self.assertIn("USD 10.00/month", md)
         self.assertIn("| 2026-12-01 | A |", md)
 
+
+    def test_cost_per_use(self):
+        r = self.report([{"name": "Gym", "amount": 50, "cycle": "monthly", "usesPerMonth": 2, "nextRenewal": "2026-12-01"},
+                         {"name": "Spotify", "amount": 11.99, "cycle": "monthly", "usesPerMonth": 30, "nextRenewal": "2026-12-12"},
+                         {"name": "Audible", "amount": 14.95, "cycle": "monthly", "usesPerMonth": 0, "nextRenewal": "2026-12-12"}])
+        sug = {x["name"]: x for x in r["suggestions"]}
+        self.assertEqual(next(x for x in r["subs"] if x["name"] == "Gym")["costPerUse"], 25.0)
+        self.assertIn("$25.00 per use", sug["Gym"]["why"].replace("USD ", "$"))
+        self.assertNotIn("Spotify", sug)
+        self.assertEqual(sug["Audible"]["action"], "cancel")
+
+    def test_shared_plan_and_yearly_switch(self):
+        r = self.report([{"name": "Spotify Family", "amount": 19.99, "cycle": "monthly", "split": 4, "usage": "often", "nextRenewal": "2026-12-12"},
+                         {"name": "Duolingo", "amount": 12.99, "cycle": "monthly", "annualPrice": 83.99, "usage": "often", "nextRenewal": "2026-12-02"}])
+        self.assertEqual(r["totals"]["USD"]["monthly"], round(19.99 / 4 + 12.99, 2))
+        sh = r["shared"][0]
+        self.assertEqual((sh["yourShare"], sh["othersOwe"]), (5.0, 14.99))
+        self.assertEqual(r["switch"][0]["saves"], 71.89)
+        self.assertEqual([x["action"] for x in r["suggestions"] if x["name"] == "Duolingo"], ["switch"])
+
+    def test_ics(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = os.path.join(t, "s.json")
+            with open(src, "w") as f:
+                json.dump({"subs": [{"name": "Netflix", "amount": 17.99, "cycle": "monthly", "nextRenewal": "2026-12-03"},
+                                    {"name": "Peacock", "amount": 7.99, "cycle": "monthly", "status": "trial", "trialEnds": "2026-11-30"}],
+                           "settings": {"currency": "USD", "remindDays": 2}}, f)
+            run("subs.py", src, "--today", "2026-11-26", "--ics", os.path.join(t, "x.ics"))
+            with open(os.path.join(t, "x.ics")) as f:
+                text = f.read()
+        self.assertIn("RRULE:FREQ=MONTHLY", text)
+        self.assertIn("SUMMARY:Peacock trial ends", text)
+        self.assertIn("TRIGGER:-P2D", text)
 
 class FindRecurring(unittest.TestCase):
     def test_statement(self):

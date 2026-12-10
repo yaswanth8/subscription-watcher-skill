@@ -1,6 +1,6 @@
 # Subscription Watcher: a Claude skill
 
-Version 1.0.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/subscription-watcher-skill/raw/main/dist/subscription-watcher.zip)
+Version 1.1.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/subscription-watcher-skill/raw/main/dist/subscription-watcher.zip)
 
 Paste your subscriptions, a screenshot of your App Store subscriptions page, or a bank statement, and Claude tells you what you really pay each month, what renews soon, which prices went up, and what's worth cancelling.
 
@@ -34,6 +34,9 @@ Worth a look
 - **The real cost.** Weekly, every-2-weeks, quarterly and yearly plans are all turned into per month and per year, so a "$25 gym" shows up as the $54 a month it actually is.
 - **Renewals and trials.** Everything charging in the next 30 days, and free trials about to turn into paid plans, with the date to cancel by.
 - **Price hikes and overlaps.** Spots a price that went up and services that do the same job.
+- **Worth it?** Tell it how often you use something and it works out the cost per use ($25 a gym visit), and spots when a yearly plan would save money on what you keep.
+- **Family and shared plans.** Split a plan between people: your totals count only your share, and it tells you what each person owes.
+- **Calendar reminders on any plan.** A `.ics` file with every renewal and trial end, with an alert a few days before.
 - **A private dashboard.** On plans with artifacts, your list lives on a **Subscriptions** dashboard: a 30-day renewal timeline, where the money goes by category, a monthly budget, and buttons to edit, pause or mark cancelled. Elsewhere, Claude gives you a short list to paste back next time.
 - **Reminders.** Where Claude can schedule tasks, a daily check tells you before anything renews. Otherwise, just say "check my subscriptions".
 - **Help cancelling, safely.** Claude tells you where it must be cancelled (Apple, Google Play, PayPal or the service itself), what you'd lose, and how to ask for a retention offer. **It never cancels or changes anything without your live "yes"**, and never asks for passwords or card numbers.

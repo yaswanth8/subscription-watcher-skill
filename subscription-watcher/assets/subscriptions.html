@@ -178,7 +178,7 @@ label { display: grid; gap: 4px; font-size: 0.72rem; color: var(--muted); text-t
     if (m) return { day: ['d', +m[1]], week: ['d', 7 * m[1]], month: ['m', +m[1]], year: ['m', 12 * m[1]] }[m[2]];
     return ['m', 1];
   }
-  const perMonth = (s) => { const [k, n] = cycle(s.cycle); return (+s.amount || 0) * (k === 'd' ? 365.25 / 12 / n : 1 / n) };
+  const perMonth = (s) => { const [k, n] = cycle(s.cycle); return (+s.amount || 0) * (k === 'd' ? 365.25 / 12 / n : 1 / n) / Math.max(1, parseInt(s.split, 10) || 1) };
   function step(d, k, n, anchor) {
     if (k === 'd') return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
     const y = d.getFullYear(), m = d.getMonth() + n, last = new Date(y, m + 1, 0).getDate();

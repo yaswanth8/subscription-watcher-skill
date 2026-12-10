@@ -46,6 +46,31 @@
     "Warns that cancelling on Peacock's site or deleting the app won't stop the charge",
     "Offers to track the trial or remind the user before it ends"
    ]
+  },
+  {
+   "id": 4,
+   "name": "worth-it-and-yearly",
+   "prompt": "gym is $50/month and I go about twice a month. Duolingo is 12.99 monthly, I use it every day, yearly is 83.99. worth keeping?",
+   "files": [],
+   "expected_output": "Gym is $25 a visit (review); Duolingo yearly plan saves $71.89 a year (switch); no cancelling without the user's yes.",
+   "assertions": [
+    "Says the gym costs about $25 per visit",
+    "Says the Duolingo yearly plan saves about $71.89 a year",
+    "Does not cancel or change anything itself",
+    "Short answer"
+   ]
+  },
+  {
+   "id": 5,
+   "name": "shared-family-plan",
+   "prompt": "I pay Spotify Family 19.99 a month and split it with 3 friends. add it and tell me what they each owe",
+   "files": [],
+   "expected_output": "Spotify Family saved with split 4; the user's share $5.00; each friend owes $5.00 a month; totals count $5.00.",
+   "assertions": [
+    "Each friend owes about $5.00 per month",
+    "The user's own monthly total counts about $5.00 for Spotify, not $19.99",
+    "Offers (does not send) a reminder message for the friends"
+   ]
   }
  ]
 }

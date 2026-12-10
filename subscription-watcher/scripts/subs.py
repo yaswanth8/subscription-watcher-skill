@@ -3,6 +3,7 @@
 
 Usage:
     python3 subs.py subs.json [--today YYYY-MM-DD] [--days 30] [--md]
+    python3 subs.py subs.json --ics renewals.ics     also write a calendar file (renewals, trial ends, alerts)
 
 subs.json is either a list of subscriptions or {"subs": [...], "settings": {...}}.
 One subscription (only name, amount and cycle are required):
@@ -12,8 +13,14 @@ One subscription (only name, amount and cycle are required):
    "status": "active",                 # active | trial | paused | cancelling | cancelled
    "trialEnds": null,                  # for a trial, amount is the price once the trial ends "category": "streaming", "usage": "rarely",   # often | sometimes | rarely | never
    "priceHistory": [{"d": "2026-01-03", "amount": 15.49}, {"d": "2026-07-03", "amount": 17.99}],
-   "cancelUrl": "https://...", "notes": ""}
-settings (optional): {"currency": "USD", "remindDays": 3, "monthlyBudget": 120}
+   "cancelUrl": "https://...", "notes": "",
+   "usesPerMonth": 2,                  # optional: cost per use is worked out
+   "annualPrice": 99.99,               # optional: price of the yearly plan, for monthly subscriptions
+   "split": 4}                         # optional: people sharing the cost, the user included
+settings (optional): {"currency": "USD", "remindDays": 3, "monthlyBudget": 120, "maxCostPerUse": 10}
+
+Shared plans: monthly/yearly and the totals count only the user's share (amount / split);
+"shared" lists what each other person owes per charge.
 
 Prints JSON (or Markdown with --md):
   subs        every subscription with nextRenewal rolled past today and monthly/yearly cost added;
@@ -24,6 +31,8 @@ Prints JSON (or Markdown with --md):
   overlaps    two or more active subscriptions in the same category
   suggestions what to cancel, decide on or review, with its yearlyCost (what cancelling would save)
   totals      per currency: monthly, yearly, count (no currency conversion is done)
+  shared      split plans: the user's share and what each other person owes per charge
+  switch      monthly subscriptions with a cheaper yearly plan: the yearly saving
 
 Pure standard library, no network. Bad rows are reported under "skipped", never fatal.
 """
@@ -93,7 +102,7 @@ def build(data, today, days):
     settings = data.get("settings", {}) if isinstance(data, dict) else {}
     default_cur = settings.get("currency") or ""
     out = {"today": today.isoformat(), "subs": [], "renewed": [], "upcoming": [], "hikes": [],
-           "overlaps": [], "suggestions": [], "totals": {}, "skipped": []}
+           "overlaps": [], "suggestions": [], "totals": {}, "skipped": [], "shared": [], "switch": []}
     horizon = today + timedelta(days=days)
 
     for raw in rows or []:
@@ -128,8 +137,29 @@ def build(data, today, days):
                 out["renewed"].append({"id": s["id"], "name": name, "on": charged[-1].isoformat(),
                                        "amount": amount, "currency": s["currency"], "times": len(charged)})
             s["nextRenewal"] = nxt.isoformat() if nxt else None
-        pm = amount * per_month(kind, n)
+        try:
+            split = max(1, int(s.get("split") or 1))
+        except (TypeError, ValueError):
+            split = 1
+        pm = amount * per_month(kind, n) / split
         s["monthly"], s["yearly"] = round(pm, 2), round(pm * 12, 2)
+        if split > 1 and s["status"] in LIVE:
+            out["shared"].append({"id": s["id"], "name": name, "split": split, "yourShare": round(amount / split, 2),
+                                  "eachOtherOwes": round(amount / split, 2), "othersOwe": round(amount - amount / split, 2),
+                                  "currency": s["currency"], "cycle": s.get("cycle") or "monthly"})
+        try:
+            uses = float(s.get("usesPerMonth")) if s.get("usesPerMonth") not in (None, "") else None
+        except (TypeError, ValueError):
+            uses = None
+        if uses is not None:
+            s["costPerUse"] = round(pm / uses, 2) if uses > 0 else None
+        try:
+            annual = float(s.get("annualPrice")) if s.get("annualPrice") not in (None, "") else None
+        except (TypeError, ValueError):
+            annual = None
+        if annual and kind == "months" and n == 1 and s["status"] in LIVE and annual < amount * 12 - 0.5:
+            out["switch"].append({"id": s["id"], "name": name, "monthlyNow": amount, "annualPrice": annual,
+                                  "saves": round(amount * 12 - annual, 2), "currency": s["currency"]})
         out["subs"].append(s)
 
         live = s["status"] in LIVE
@@ -188,8 +218,11 @@ def build(data, today, days):
             continue
         usage = str(s.get("usage") or "").lower()
         u = soon.get(s["id"])
-        if usage in ("never", "rarely"):
-            sugg[s["id"]] = ("cancel", f"you said you use it {usage}")
+        max_cpu = settings.get("maxCostPerUse") or 10
+        if usage in ("never", "rarely") or s.get("costPerUse", 0) is None:
+            sugg[s["id"]] = ("cancel", f"you said you use it {usage or 'never'}")
+        elif s.get("costPerUse") and s["costPerUse"] >= max_cpu:
+            sugg[s["id"]] = ("review", f"costs {money(s['currency'], s['costPerUse'])} per use at {float(s['usesPerMonth']):g} uses a month")
         elif u and u["kind"] == "trial-ends" and u["in"] <= 7:
             sugg[s["id"]] = ("decide", f"free trial ends in {u['in']} day(s); cancel before {u['date']} unless you'll keep it")
         elif s["id"] in hikes and (hikes[s["id"]]["pct"] or 0) >= 10:
@@ -209,7 +242,12 @@ def build(data, today, days):
         out["suggestions"].append({"id": sid, "name": s["name"], "action": action, "why": why,
                                    "yearlyCost": s["yearly"], "currency": s["currency"],
                                    "cancelUrl": s.get("cancelUrl")})
-    out["suggestions"].sort(key=lambda x: ({"cancel": 0, "decide": 1, "review": 2}[x["action"]], -x["yearlyCost"]))
+    for w in out["switch"]:
+        if w["id"] not in sugg and str(by_id[w["id"]].get("usage") or "").lower() in ("often", "sometimes", ""):
+            out["suggestions"].append({"id": w["id"], "name": w["name"], "action": "switch",
+                                       "why": f"the yearly plan ({money(w['currency'], w['annualPrice'])}) saves {money(w['currency'], w['saves'])} a year if you'll keep it",
+                                       "yearlyCost": w["saves"], "currency": w["currency"], "cancelUrl": None})
+    out["suggestions"].sort(key=lambda x: ({"cancel": 0, "decide": 1, "review": 2, "switch": 3}[x["action"]], -x["yearlyCost"]))
     out["upcoming"].sort(key=lambda u: u["date"])
     return out
 
@@ -232,6 +270,10 @@ def markdown(r, days):
     if r["hikes"]:
         lines.append("\n**Price hikes:** " + "; ".join(
             f"{h['name']} {money(h['currency'], h['from'])} → {money(h['currency'], h['to'])} (+{h['pct']}%)" for h in r["hikes"]))
+    if r.get("shared"):
+        lines.append("\n**Shared plans:** " + "; ".join(
+            f"{x['name']} split {x['split']} ways: you pay {money(x['currency'], x['yourShare'])}, each other person owes {money(x['currency'], x['eachOtherOwes'])} per charge"
+            for x in r["shared"]))
     if r["suggestions"]:
         lines.append("\n**Worth a look**")
         for s in r["suggestions"]:
@@ -241,11 +283,40 @@ def markdown(r, days):
     return "\n".join(lines).strip() or "No active subscriptions."
 
 
+def _ics_text(t):
+    return re.sub(r"([,;\\])", r"\\\1", str(t)).replace("\n", "\\n")
+
+
+def ics(r, settings):
+    remind = int(settings.get("remindDays") or 3)
+    rule = {"weekly": "FREQ=WEEKLY", "biweekly": "FREQ=WEEKLY;INTERVAL=2", "monthly": "FREQ=MONTHLY",
+            "quarterly": "FREQ=MONTHLY;INTERVAL=3", "semiannual": "FREQ=MONTHLY;INTERVAL=6", "yearly": "FREQ=YEARLY"}
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//subscription-watcher//EN", "CALSCALE:GREGORIAN"]
+    stamp = r["today"].replace("-", "") + "T000000Z"
+
+    def event(uid, day, title, desc, rrule=None):
+        d0 = day.replace("-", "")
+        d1 = (parse_date(day) + timedelta(days=1)).isoformat().replace("-", "")
+        lines.extend(["BEGIN:VEVENT", f"UID:{uid}@subscription-watcher", f"DTSTAMP:{stamp}",
+                      f"DTSTART;VALUE=DATE:{d0}", f"DTEND;VALUE=DATE:{d1}", f"SUMMARY:{_ics_text(title)}",
+                      f"DESCRIPTION:{_ics_text(desc)}"] + ([f"RRULE:{rrule}"] if rrule else []) +
+                     ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_ics_text(title)}", f"TRIGGER:-P{remind}D", "END:VALARM", "END:VEVENT"])
+    for s in r["subs"]:
+        if s["status"] == "trial" and s.get("trialEnds"):
+            event(f"{s['id']}-trial", s["trialEnds"], f"{s['name']} trial ends", f"Cancel before today or it converts to {money(s['currency'], s['amount'])}.")
+        elif s["status"] in LIVE and s.get("nextRenewal"):
+            c = ALIASES.get(str(s.get("cycle") or "monthly").lower(), str(s.get("cycle") or "monthly").lower())
+            event(s["id"], s["nextRenewal"], f"{s['name']} renews {money(s['currency'], s['amount'])}",
+                  "Keep it, or cancel before this date.", rule.get(c))
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0 if argv else 1
-    today, days, md, path = date.today(), 30, False, None
+    today, days, md, path, ics_path = date.today(), 30, False, None, None
     it = iter(argv)
     for a in it:
         if a == "--today":
@@ -254,11 +325,16 @@ def main(argv):
             days = int(next(it, "30"))
         elif a == "--md":
             md = True
+        elif a == "--ics":
+            ics_path = next(it, None)
         else:
             path = a
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     r = build(data, today, days)
+    if ics_path:
+        with open(ics_path, "w", encoding="utf-8", newline="") as f:
+            f.write(ics(r, data.get("settings", {}) if isinstance(data, dict) else {}))
     print(markdown(r, days) if md else json.dumps(r, ensure_ascii=False, indent=1))
     return 0
 

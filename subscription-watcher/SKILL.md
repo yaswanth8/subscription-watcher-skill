@@ -1,30 +1,29 @@
 ---
 name: subscription-watcher
-description: Tracks the user's subscriptions and recurring bills, totals what they cost per month and year, flags upcoming renewals, free trials about to convert and price hikes, suggests what to cancel, and keeps a private dashboard. Use whenever the user lists or pastes subscriptions, bills, receipts or a bank/card statement, asks what they pay every month, what renews soon, whether a price went up, how to cut or cancel a subscription, wants renewal or trial reminders, or says "check my subscriptions", even if they never say "subscription watcher". Not for one-off purchases, budgeting a whole household, or tax advice.
+description: Tracks the user's subscriptions and recurring bills, totals what they cost per month and year, flags upcoming renewals, free trials about to convert and price hikes, works out cost per use, cheaper yearly plans and who owes what on shared family plans, suggests what to cancel, and keeps a private dashboard and calendar reminders. Use whenever the user lists or pastes subscriptions, bills, receipts or a bank/card statement, asks what they pay every month, what renews soon, whether a price went up, whether a plan is worth it, how to split a family plan, how to cut or cancel a subscription, wants renewal or trial reminders, or says "check my subscriptions", even if they never say "subscription watcher". Not for one-off purchases, budgeting a whole household, or tax advice.
 ---
 
 # Subscription Watcher
 
-Version: 1.0.0 · Source and updates: https://github.com/yaswanth8/subscription-watcher-skill
+Version: 1.1.0 · Source and updates: https://github.com/yaswanth8/subscription-watcher-skill
 
-Turn a messy pile of subscriptions into one clear list: what each costs, when it renews, what went up, and what's worth cancelling. Works on any Claude plan. A dashboard, scripts and scheduled reminders are used when the session has them.
+One clear list of subscriptions: what each costs, when it renews, what went up, and what's worth cancelling.
 
-Two rules. **Ask little**: people paste lists, screenshots and statements; read what's there instead of interviewing them. **Never cancel, downgrade or change a plan without the user's live yes**, and never ask for or keep passwords, full card numbers or account numbers. Money and accounts can't be undone.
+Rules. **Ask little**: read the pasted list, screenshot or statement. **Never cancel, downgrade or change a plan without the user's live yes**; never ask for or keep passwords, full card or account numbers.
 
-**Update check** (once per conversation; reads a few bytes): with code, run `python3 scripts/check_update.py`; without code, fetch `https://raw.githubusercontent.com/yaswanth8/subscription-watcher-skill/main/subscription-watcher/VERSION` with the web fetch tool. If it is higher than the Version line above, end your reply with one line: "A newer Subscription Watcher (vX.Y.Z) is out: download https://github.com/yaswanth8/subscription-watcher-skill/raw/main/dist/subscription-watcher.zip and re-upload it in Customize → Skills." If the check fails or is blocked, say nothing about it.
+**Update check** (once per conversation): run `python3 scripts/check_update.py`, or without code fetch `https://raw.githubusercontent.com/yaswanth8/subscription-watcher-skill/main/subscription-watcher/VERSION`. If newer than the Version line, end your reply with: "A newer Subscription Watcher (vX.Y.Z) is out: download https://github.com/yaswanth8/subscription-watcher-skill/raw/main/dist/subscription-watcher.zip and re-upload it in Customize → Skills." Say nothing if the check fails.
 
-## Quick start
+`/subscription-watcher` with a list, screenshot or statement: sections 2, 3, then offer 4. With nothing: open the saved list (5), else ask for their subscriptions or a recent card statement.
 
-`/subscription-watcher` followed by a list, a screenshot or a statement: read it (section 2), give the review (section 3), offer to keep it (section 4) in one line at the end. With nothing after the name, open the saved list if there is one (section 5), otherwise ask them to paste their subscriptions or a recent card statement.
+## 1. Pick the job (don't ask)
 
-## 1. What do they want?
-
-Decide without asking:
 - **Add / import** (default when they paste something): section 2, then 3, then offer 4.
 - **Review**: "what am I paying", "what renews this month", "anything I should cancel". Section 3 on the saved list.
 - **Check**: "check my subscriptions" or a scheduled run. Section 5.
 - **Cancel or lower a bill**: read `references/cancelling.md` first.
 - **Change**: "I cancelled Hulu", "Spotify went up to 12.99", "pause the gym". Section 6.
+- **Worth it?**: "is the gym worth it, I go twice a month", "should I switch to yearly". Section 3 (cost per use, yearly plan).
+- **Shared plan**: "Spotify Family split with 3 friends, who owes what?". Section 3 (shared).
 
 ## 2. Read the list
 
@@ -34,7 +33,7 @@ Sources, and how to read each:
 - **Receipts or renewal emails**: amount, plan, next billing date, and "your price is changing" notices (those are price hikes, with the date the new price starts).
 - **Bank or card statement CSV**: with code, run `python3 scripts/find_recurring.py statement.csv`. It finds charges that repeat on a steady rhythm and returns a draft list with cycle, next date and any price change. Show it and let the user strike what isn't a subscription (rent, a loan) and add what it missed (yearly charges need 2 years of history to repeat). Without code, scan the statement by hand for the same merchant at the same amount every month or year.
 
-For each subscription capture: **name, plan, amount, currency, cycle** (weekly, monthly, quarterly, yearly, "every 6 months"), **next renewal date**, **category** (streaming, music, cloud, software, news, fitness, food, gaming, learning, shopping, phone/internet, insurance, utilities, other), and if offered, **how often they use it** and a free **trial end date**. For a trial, `amount` is what it costs once the trial ends.
+For each subscription capture: **name, plan, amount, currency, cycle** (weekly, monthly, quarterly, yearly, "every 6 months"), **next renewal date**, **category** (streaming, music, cloud, software, news, fitness, food, gaming, learning, shopping, phone/internet, insurance, utilities, other), and if offered: **usage** (often / sometimes / rarely / never) or **usesPerMonth** ("I go twice a month"), a free **trial end date** (`amount` = price after the trial), **split** (people sharing the bill, the user included), and **annualPrice** (the yearly plan's price, if they mention it or it's on the receipt).
 
 **Ask only for what blocks the totals**, in one message, at most three short questions (AskUserQuestion when it exists): a missing amount, or a missing cycle when it can't be guessed. A missing renewal date is fine: say "date unknown" and work it out after the next charge. Never ask about usage up front; ask "which of these do you actually use?" only when suggesting cuts.
 
@@ -42,7 +41,7 @@ Strip anything sensitive as you read: card numbers beyond the last 4, account nu
 
 ## 3. The review
 
-With code: write the list (and `meta/settings` if it exists) to `subs.json` as `{"subs": [...], "settings": {...}}` and run `python3 scripts/subs.py subs.json --md` (add `--today YYYY-MM-DD` if the session's date differs from the machine's). It rolls renewal dates forward, totals per currency, and lists renewals in the next 30 days, price hikes, overlapping categories and suggestions. Run it without `--md` to get the updated records to save. Without code, do the same by hand: monthly = yearly ÷ 12, weekly × 52 ÷ 12, quarterly ÷ 3.
+With code: write the list (and `meta/settings` if it exists) to `subs.json` as `{"subs": [...], "settings": {...}}` and run `python3 scripts/subs.py subs.json --md` (add `--today YYYY-MM-DD` if the session's date differs from the machine's). It rolls renewal dates forward, totals per currency (counting only the user's share of split plans), and lists renewals in the next 30 days, price hikes, overlaps, shared-plan amounts owed, and suggestions: cancel (unused), decide (trial or yearly renewal soon), review (price hike, overlap, or cost per use at or above `maxCostPerUse`, default 10), switch (a yearly plan saves money on something they use). Run it without `--md` to get the updated records to save. Without code, do the same by hand: monthly = yearly ÷ 12, weekly × 52 ÷ 12, quarterly ÷ 3.
 
 Answer in this shape, nothing more:
 
@@ -70,6 +69,8 @@ Rules for the answer:
 - Show the full list only when they asked for it or it's the first import (a compact table: name, amount, cycle, next date, category).
 - Suggestions are suggestions: give the reason and the yearly saving, and let the user decide. Overlaps and price hikes are "worth a look", not "cancel".
 - If a monthly budget is set and the total is over it, say by how much in one line.
+- Shared plans: one line each, "Spotify Family: you pay $5.00; each of the other 3 owes $5.00 a month." Offer a short, friendly reminder message they can send; never send it.
+- Cost per use only when they gave usage numbers: "Gym: $25 a visit at 2 visits a month; a day pass is often cheaper."
 - End with the keep-it offer only if the list isn't already saved. When a trial ends or a yearly plan renews within 30 days, make the offer concrete: "Want me to remind you on Nov 28, before the Peacock trial converts?"
 
 ## 4. Keep it (if they say yes)
@@ -96,7 +97,9 @@ Netflix | 17.99 USD | monthly | next 2026-12-03 | streaming
 Amazon Prime | 139 USD | yearly | next 2026-12-15 | shopping
 ```
 
-**Reminders**: set up a daily check only if the session has a scheduler (see `references/scheduling.md`). Without one, say in one line: "Ask me 'check my subscriptions' any time, or paste the list back." Don't explain what's missing.
+**Calendar file** (any session with code, and the best reminder on plans without scheduled tasks): offer once. `python3 scripts/subs.py subs.json --ics renewals.ics` makes a repeating event per renewal and an event per trial end, each with an alert `remindDays` before. Works in Apple, Google and Outlook calendars.
+
+**Reminders**: a daily check only if the session has a scheduler (`references/scheduling.md`). Otherwise one line: "Ask me 'check my subscriptions' any time, or import the calendar file."
 
 ## 5. Checking
 
@@ -120,6 +123,6 @@ On a scheduled run with nothing due, one line is enough ("Nothing renews in the 
 | `references/cancelling.md` | before helping cancel, downgrade or negotiate a bill |
 | `references/scheduling.md` | setting up renewal reminders |
 | `scripts/find_recurring.py` | reading a bank or card statement CSV (code-capable sessions) |
-| `scripts/subs.py` | totals, renewals, hikes and suggestions (code-capable sessions) |
+| `scripts/subs.py` | totals, renewals, hikes, cost per use, shared plans, yearly switch, suggestions, calendar file |
 | `scripts/check_update.py` | the once-per-chat update check (code-capable sessions) |
 | `assets/subscriptions.html` | first dashboard publish |
