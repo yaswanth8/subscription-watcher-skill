@@ -1,11 +1,11 @@
 ---
 name: subscription-watcher
-description: Tracks the user's subscriptions and recurring bills, totals what they cost per month and year, flags upcoming renewals, free trials about to convert and price hikes, works out cost per use, cheaper yearly plans and who owes what on shared family plans, suggests what to cancel, and keeps a private dashboard and calendar reminders. Use whenever the user lists or pastes subscriptions, bills, receipts or a bank/card statement, asks what they pay every month, what renews soon, whether a price went up, whether a plan is worth it, how to split a family plan, how to cut or cancel a subscription, wants renewal or trial reminders, or says "check my subscriptions", even if they never say "subscription watcher". Not for one-off purchases, budgeting a whole household, or tax advice.
+description: Tracks the user's subscriptions and recurring bills, totals what they cost per month and year, flags upcoming renewals, free trials about to convert and price hikes, works out cost per use, cheaper yearly plans and who owes what on shared family plans, suggests what to cancel, writes cancellation and retention-offer scripts to cancel or negotiate a lower price, tracks discounts until they expire, and keeps a private dashboard and calendar reminders. Use whenever the user lists or pastes subscriptions, bills, receipts or a bank/card statement, asks what they pay every month, what renews soon, whether a price went up, whether a plan is worth it, how to split a family plan, how to cut or cancel a subscription, how to get a discount or retention offer, wants renewal or trial reminders, or says "check my subscriptions", even if they never say "subscription watcher". Not for one-off purchases, budgeting a whole household, or tax advice.
 ---
 
 # Subscription Watcher
 
-Version: 1.1.0 · Source and updates: https://github.com/yaswanth8/subscription-watcher-skill
+Version: 1.2.0 · Source and updates: https://github.com/yaswanth8/subscription-watcher-skill
 
 One clear list of subscriptions: what each costs, when it renews, what went up, and what's worth cancelling.
 
@@ -20,7 +20,7 @@ Rules. **Ask little**: read the pasted list, screenshot or statement. **Never ca
 - **Add / import** (default when they paste something): section 2, then 3, then offer 4.
 - **Review**: "what am I paying", "what renews this month", "anything I should cancel". Section 3 on the saved list.
 - **Check**: "check my subscriptions" or a scheduled run. Section 5.
-- **Cancel or lower a bill**: read `references/cancelling.md` first.
+- **Cancel or lower a bill**: read `references/cancelling.md`, then `subs.py subs.json --cancel <id> [--want lower] --md` for the route, a target price and ready-to-say scripts.
 - **Change**: "I cancelled Hulu", "Spotify went up to 12.99", "pause the gym". Section 6.
 - **Worth it?**: "is the gym worth it, I go twice a month", "should I switch to yearly". Section 3 (cost per use, yearly plan).
 - **Shared plan**: "Spotify Family split with 3 friends, who owes what?". Section 3 (shared).
@@ -33,7 +33,7 @@ Sources, and how to read each:
 - **Receipts or renewal emails**: amount, plan, next billing date, and "your price is changing" notices (those are price hikes, with the date the new price starts).
 - **Bank or card statement CSV**: with code, run `python3 scripts/find_recurring.py statement.csv`. It finds charges that repeat on a steady rhythm and returns a draft list with cycle, next date and any price change. Show it and let the user strike what isn't a subscription (rent, a loan) and add what it missed (yearly charges need 2 years of history to repeat). Without code, scan the statement by hand for the same merchant at the same amount every month or year.
 
-For each subscription capture: **name, plan, amount, currency, cycle** (weekly, monthly, quarterly, yearly, "every 6 months"), **next renewal date**, **category** (streaming, music, cloud, software, news, fitness, food, gaming, learning, shopping, phone/internet, insurance, utilities, other), and if offered: **usage** (often / sometimes / rarely / never) or **usesPerMonth** ("I go twice a month"), a free **trial end date** (`amount` = price after the trial), **split** (people sharing the bill, the user included), and **annualPrice** (the yearly plan's price, if they mention it or it's on the receipt).
+For each subscription capture: **name, plan, amount, currency, cycle** (weekly, monthly, quarterly, yearly, "every 6 months"), **next renewal date**, **category** (streaming, music, cloud, software, news, fitness, food, gaming, learning, shopping, phone/internet, insurance, utilities, other), and if offered: **usage** (often / sometimes / rarely / never) or **usesPerMonth** ("I go twice a month"), a free **trial end date** (`amount` = price after the trial), **split** (people sharing the bill, the user included), and **annualPrice** (the yearly plan's price, if they mention it or it's on the receipt), and for cancelling: **billedVia** (apple, google, amazon, paypal, carrier, direct; from the statement line), **since** (customer since), **competitor** (a rival's name and price they mention).
 
 **Ask only for what blocks the totals**, in one message, at most three short questions (AskUserQuestion when it exists): a missing amount, or a missing cycle when it can't be guessed. A missing renewal date is fine: say "date unknown" and work it out after the next charge. Never ask about usage up front; ask "which of these do you actually use?" only when suggesting cuts.
 
@@ -114,15 +114,15 @@ On a scheduled run with nothing due, one line is enough ("Nothing renews in the 
 
 ## 6. Changes
 
-"I cancelled X" sets `status: "cancelling"` with the paid-through date as `nextRenewal` (the script flips it to `cancelled` when that passes). A new price appends to `priceHistory` and updates `amount`. Pause, delete and edits are a single update or delete on `subs/<id>`. Changes made on the dashboard are already saved. When the list is empty or everything is cancelled, offer to delete the reminder schedule.
+"I cancelled X" sets `status: "cancelling"` with the paid-through date as `nextRenewal` (the script flips it to `cancelled` when that passes). A new price appends to `priceHistory` and updates `amount`. An accepted retention discount goes in `offer` (`amount`, `ends`, `note`) with `amount` left as the normal price; the review warns before it ends. Pause, delete and edits are a single update or delete on `subs/<id>`. Changes made on the dashboard are already saved. When the list is empty or everything is cancelled, offer to delete the reminder schedule.
 
 ## Files
 
 | File | When |
 |---|---|
-| `references/cancelling.md` | before helping cancel, downgrade or negotiate a bill |
+| `references/cancelling.md` | before helping cancel, downgrade or negotiate: routes, scripts, retention-offer tactics |
 | `references/scheduling.md` | setting up renewal reminders |
 | `scripts/find_recurring.py` | reading a bank or card statement CSV (code-capable sessions) |
-| `scripts/subs.py` | totals, renewals, hikes, cost per use, shared plans, yearly switch, suggestions, calendar file |
+| `scripts/subs.py` | totals, renewals, hikes, cost per use, shared plans, yearly switch, discounts, suggestions, cancel kit, calendar file |
 | `scripts/check_update.py` | the once-per-chat update check (code-capable sessions) |
 | `assets/subscriptions.html` | first dashboard publish |

@@ -125,5 +125,40 @@ class FindRecurring(unittest.TestCase):
         self.assertEqual(r["recurring"][0]["nextRenewal"], "2026-12-03")
 
 
+class CancelAndOffers(unittest.TestCase):
+    SUBS = [{"id": "sirius", "name": "SiriusXM", "amount": 24.99, "cycle": "monthly", "nextRenewal": "2026-12-20", "since": "2019-05-01",
+             "priceHistory": [{"d": "2025-01-01", "amount": 21.99}, {"d": "2026-06-01", "amount": 24.99}],
+             "competitor": {"name": "Spotify", "amount": 11.99}},
+            {"id": "nyt", "name": "NYT", "amount": 25, "cycle": "monthly", "nextRenewal": "2026-12-28", "billedVia": "apple",
+             "offer": {"amount": 4, "ends": "2027-01-05"}}]
+
+    def path(self):
+        f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        json.dump({"subs": self.SUBS, "settings": {"currency": "USD"}}, f)
+        f.close()
+        return f.name
+
+    def test_offer_counts_until_it_ends(self):
+        r = json.loads(run("subs.py", self.path(), "--today", "2026-12-15"))
+        nyt = next(s for s in r["subs"] if s["id"] == "nyt")
+        self.assertEqual((nyt["monthly"], r["offers"][0]["ends"]), (4.0, "2027-01-05"))
+        self.assertIn("offer-ends", [u["kind"] for u in r["upcoming"]])
+        self.assertEqual(next(s for s in r["suggestions"] if s["id"] == "nyt")["action"], "decide")
+        later = json.loads(run("subs.py", self.path(), "--today", "2027-01-10"))
+        self.assertEqual(next(s for s in later["subs"] if s["id"] == "nyt")["monthly"], 25.0)
+
+    def test_negotiate_kit(self):
+        k = json.loads(run("subs.py", self.path(), "--cancel", "sirius", "--want", "lower", "--today", "2026-12-15"))
+        self.assertEqual((k["want"], k["target"]), ("lower", 14.99))
+        self.assertTrue(any("7 years" in x for x in k["leverage"]))
+        self.assertIn("Spotify", k["scripts"]["lower"])
+        self.assertIn("2026-12-20", k["scripts"]["cancel"])
+
+    def test_cancel_kit_route(self):
+        md = run("subs.py", self.path(), "--cancel", "nyt", "--md", "--today", "2026-12-15")
+        self.assertIn("Billed by Apple", md)
+        self.assertIn("Subject: Cancel my NYT subscription", md)
+
+
 if __name__ == "__main__":
     unittest.main()

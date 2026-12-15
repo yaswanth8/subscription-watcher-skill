@@ -4,6 +4,9 @@
 Usage:
     python3 subs.py subs.json [--today YYYY-MM-DD] [--days 30] [--md]
     python3 subs.py subs.json --ics renewals.ics     also write a calendar file (renewals, trial ends, alerts)
+    python3 subs.py subs.json --cancel ID [--want cancel|lower] [--md]
+                                                     a cancel-or-negotiate kit: route, paid-through date, what
+                                                     is lost, a target price and ready-to-say scripts
 
 subs.json is either a list of subscriptions or {"subs": [...], "settings": {...}}.
 One subscription (only name, amount and cycle are required):
@@ -16,7 +19,12 @@ One subscription (only name, amount and cycle are required):
    "cancelUrl": "https://...", "notes": "",
    "usesPerMonth": 2,                  # optional: cost per use is worked out
    "annualPrice": 99.99,               # optional: price of the yearly plan, for monthly subscriptions
-   "split": 4}                         # optional: people sharing the cost, the user included
+   "split": 4,                         # optional: people sharing the cost, the user included
+   "billedVia": "apple",               # optional: apple | google | amazon | paypal | carrier | direct
+   "since": "2021-04-01",              # optional: customer since (leverage when negotiating)
+   "competitor": {"name": "YouTube TV", "amount": 72.99},   # optional: a rival offer to cite
+   "offer": {"amount": 8.99, "ends": "2027-03-01", "note": "retention, 50% off"}}
+                                       # optional: an accepted discount; amount is the normal price
 settings (optional): {"currency": "USD", "remindDays": 3, "monthlyBudget": 120, "maxCostPerUse": 10}
 
 Shared plans: monthly/yearly and the totals count only the user's share (amount / split);
@@ -33,6 +41,7 @@ Prints JSON (or Markdown with --md):
   totals      per currency: monthly, yearly, count (no currency conversion is done)
   shared      split plans: the user's share and what each other person owes per charge
   switch      monthly subscriptions with a cheaper yearly plan: the yearly saving
+  offers      accepted discounts: what is paid now, and when the price goes back up
 
 Pure standard library, no network. Bad rows are reported under "skipped", never fatal.
 """
@@ -102,7 +111,7 @@ def build(data, today, days):
     settings = data.get("settings", {}) if isinstance(data, dict) else {}
     default_cur = settings.get("currency") or ""
     out = {"today": today.isoformat(), "subs": [], "renewed": [], "upcoming": [], "hikes": [],
-           "overlaps": [], "suggestions": [], "totals": {}, "skipped": [], "shared": [], "switch": []}
+           "overlaps": [], "suggestions": [], "totals": {}, "skipped": [], "shared": [], "switch": [], "offers": []}
     horizon = today + timedelta(days=days)
 
     for raw in rows or []:
@@ -141,7 +150,20 @@ def build(data, today, days):
             split = max(1, int(s.get("split") or 1))
         except (TypeError, ValueError):
             split = 1
-        pm = amount * per_month(kind, n) / split
+        offer = s.get("offer") if isinstance(s.get("offer"), dict) else None
+        offer_end = parse_date(offer.get("ends")) if offer else None
+        try:
+            paid = round(float(offer.get("amount")), 2) if offer and (not offer_end or offer_end > today) else amount
+        except (TypeError, ValueError):
+            paid = amount
+        if offer and paid != amount and s["status"] in LIVE:
+            out["offers"].append({"id": s["id"], "name": name, "now": paid, "normal": amount, "ends": offer_end.isoformat() if offer_end else None,
+                                  "in": (offer_end - today).days if offer_end else None, "currency": s["currency"], "note": offer.get("note", "")})
+            if offer_end and offer_end <= horizon:
+                out["upcoming"].append({"id": s["id"], "name": name, "date": offer_end.isoformat(), "kind": "offer-ends",
+                                        "in": (offer_end - today).days, "amount": amount, "currency": s["currency"]})
+        s["paidNow"] = paid
+        pm = paid * per_month(kind, n) / split
         s["monthly"], s["yearly"] = round(pm, 2), round(pm * 12, 2)
         if split > 1 and s["status"] in LIVE:
             out["shared"].append({"id": s["id"], "name": name, "split": split, "yourShare": round(amount / split, 2),
@@ -175,7 +197,7 @@ def build(data, today, days):
                                     "in": (trial_end - today).days, "amount": amount, "currency": s["currency"]})
         elif live and nxt and nxt <= horizon:
             out["upcoming"].append({"id": s["id"], "name": name, "date": nxt.isoformat(), "kind": "renews",
-                                    "in": (nxt - today).days, "amount": amount, "currency": s["currency"],
+                                    "in": (nxt - today).days, "amount": s["paidNow"], "currency": s["currency"],
                                     "cycle": s.get("cycle") or "monthly"})
 
         hist = [h for h in (s.get("priceHistory") or []) if isinstance(h.get("amount"), (int, float))]
@@ -212,14 +234,19 @@ def build(data, today, days):
             sugg[s["id"]] = ("cancel", f"looks like a duplicate of another {s['name']} subscription")
         seen[key] = s["id"]
     hikes = {h["id"]: h for h in out["hikes"]}
-    soon = {u["id"]: u for u in out["upcoming"]}
+    soon = {}
+    for u in out["upcoming"]:
+        if u["id"] not in soon or u["kind"] == "offer-ends":
+            soon[u["id"]] = u
     for s in live_subs:
         if s["id"] in sugg:
             continue
         usage = str(s.get("usage") or "").lower()
         u = soon.get(s["id"])
         max_cpu = settings.get("maxCostPerUse") or 10
-        if usage in ("never", "rarely") or s.get("costPerUse", 0) is None:
+        if u and u["kind"] == "offer-ends":
+            sugg[s["id"]] = ("decide", f"discount ends {u['date']} and the price goes back to {money(s['currency'], s['amount'])}; ask for a new offer or cancel before then")
+        elif usage in ("never", "rarely") or s.get("costPerUse", 0) is None:
             sugg[s["id"]] = ("cancel", f"you said you use it {usage or 'never'}")
         elif s.get("costPerUse") and s["costPerUse"] >= max_cpu:
             sugg[s["id"]] = ("review", f"costs {money(s['currency'], s['costPerUse'])} per use at {float(s['usesPerMonth']):g} uses a month")
@@ -265,7 +292,7 @@ def markdown(r, days):
     if r["upcoming"]:
         lines += [f"\n**Next {days} days**", "", "| Date | Subscription | Amount | |", "|---|---|---|---|"]
         for u in r["upcoming"]:
-            what = "trial ends" if u["kind"] == "trial-ends" else ("today" if u["in"] == 0 else f"in {u['in']} d")
+            what = {"trial-ends": "trial ends", "offer-ends": "discount ends, back to full price"}.get(u["kind"]) or ("today" if u["in"] == 0 else f"in {u['in']} d")
             lines.append(f"| {u['date']} | {u['name']} | {money(u['currency'], u['amount'])} | {what} |")
     if r["hikes"]:
         lines.append("\n**Price hikes:** " + "; ".join(
@@ -281,6 +308,81 @@ def markdown(r, days):
     if r["skipped"]:
         lines.append("\nSkipped: " + ", ".join(str(x["name"]) for x in r["skipped"]))
     return "\n".join(lines).strip() or "No active subscriptions."
+
+
+# ---------- cancel or negotiate ----------
+
+ROUTES = {
+    "apple": "Billed by Apple: cancel in Settings > [your name] > Subscriptions, or https://apps.apple.com/account/subscriptions. The service itself can't cancel it.",
+    "google": "Billed by Google Play: Play Store > profile > Payments & subscriptions > Subscriptions, or https://play.google.com/store/account/subscriptions.",
+    "amazon": "Billed by Amazon: Your Account > Memberships & Subscriptions.",
+    "paypal": "Billed through PayPal: cancel on the service first; PayPal > Settings > Payments > Manage automatic payments stops future pulls.",
+    "carrier": "Billed by your phone or TV provider: cancel in that provider's account or by calling them.",
+}
+TARGET = 0.6  # ask for about 40% off; services that offer retention deals often go to 30-50%
+
+
+def years_between(a, b):
+    return (b - a).days / 365.25
+
+
+def cancel_kit(r, sid, want, today):
+    s = next((x for x in r["subs"] if x["id"] == sid or norm_name(x["name"]) == norm_name(sid)), None)
+    if not s:
+        return {"error": f"no subscription with id {sid}"}
+    cur, amt = s["currency"], s.get("paidNow", s["amount"])
+    hist = [h["amount"] for h in s.get("priceHistory") or [] if isinstance(h.get("amount"), (int, float))]
+    lowest = min(hist) if hist else None
+    target = round(min(amt * TARGET, lowest) if lowest and lowest < amt else amt * TARGET, 2)
+    since = parse_date(s.get("since"))
+    tenure = int(years_between(since, today)) if since else 0
+    hike = next((h for h in r["hikes"] if h["id"] == s["id"]), None)
+    comp = s.get("competitor") if isinstance(s.get("competitor"), dict) else None
+    leverage = []
+    if tenure >= 1:
+        leverage.append(f"a customer for {tenure} year{'s' if tenure != 1 else ''}")
+    if hike:
+        leverage.append(f"the price went up from {money(cur, hike['from'])} to {money(cur, hike['to'])}")
+    if comp and comp.get("name"):
+        leverage.append(f"{comp['name']} is {money(cur, float(comp['amount']))}" if comp.get("amount") else f"considering {comp['name']}")
+    paid_through = s.get("nextRenewal")
+    why = "; ".join(leverage)
+    lower = (f"Hi, I'd like to talk about my {s['name']} {s.get('plan') or 'plan'}. "
+             + (f"I've been {leverage[0]}" + (f", and {', and '.join(leverage[1:])}" if len(leverage) > 1 else "") + ". " if leverage else "")
+             + f"At {money(cur, amt)} it's more than I want to pay, so I'm planning to cancel. "
+             + f"Is there a discount, promotion or cheaper plan you can offer? Something around {money(cur, target)} would keep me.")
+    cancel = (f"Hi, I'd like to cancel my {s['name']} subscription, effective at the end of the current billing period"
+              + (f" ({paid_through})" if paid_through else "") + ". I don't want a discount or a pause, thank you. "
+              + "Please confirm the cancellation date, that no further charges will be made, and send it to me in writing.")
+    email = (f"Subject: Cancel my {s['name']} subscription\n\nHello,\n\nPlease cancel my {s['name']} subscription"
+             + (f" ({s.get('plan')})" if s.get("plan") else "") + f" effective at the end of the current billing period"
+             + (f" ({paid_through})" if paid_through else "") + ", and confirm in writing that no further charges will be made.\n\n"
+             + "Account email: [your account email]\n\nThank you,\n[your name]")
+    dispute = (f"I cancelled {s['name']} on [date] (confirmation attached) and was charged {money(cur, amt)} on [date] after that. "
+               "Please refund this charge.")
+    return {"id": s["id"], "name": s["name"], "want": want, "amount": amt, "currency": cur, "yearlySaving": s["yearly"],
+            "route": ROUTES.get(str(s.get("billedVia") or "").lower(),
+                                f"Billed directly: use {s['cancelUrl']}" if s.get("cancelUrl") else "Billed directly: find the service's own cancel page (one search, official help page only)."),
+            "paidThrough": paid_through, "target": target, "leverage": leverage,
+            "scripts": {"lower": lower, "cancel": cancel, "email": email, "dispute": dispute}}
+
+
+def kit_md(k):
+    if k.get("error"):
+        return k["error"]
+    cur = k["currency"]
+    out = [f"**{k['name']}**: {money(cur, k['amount'])}, {money(cur, k['yearlySaving'])} a year.", "", f"- Route: {k['route']}"]
+    if k["paidThrough"]:
+        out.append(f"- Access usually lasts until {k['paidThrough']}; cancelling early rarely refunds.")
+    if k["want"] == "lower":
+        out += [f"- Aim for about {money(cur, k['target'])}." + (f" Your leverage: {'; '.join(k['leverage'])}." if k["leverage"] else ""),
+                "", "Say this (chat or phone):", "", f"> {k['scripts']['lower']}", "",
+                "If the first answer is no, ask once more: \"Is there anything else, a pause or a smaller plan? Otherwise please go ahead and cancel.\" Then mean it."]
+    else:
+        out += ["", "Say this (chat or phone):", "", f"> {k['scripts']['cancel']}", "", "Or in writing:", "", "```", k["scripts"]["email"].replace("\\n", "\n"), "```"]
+    out += ["", "Keep the confirmation. If a charge shows up after the cancel date, send this to the service, then to your card issuer:",
+            "", f"> {k['scripts']['dispute']}"]
+    return "\n".join(out)
 
 
 def _ics_text(t):
@@ -302,6 +404,10 @@ def ics(r, settings):
                       f"DESCRIPTION:{_ics_text(desc)}"] + ([f"RRULE:{rrule}"] if rrule else []) +
                      ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_ics_text(title)}", f"TRIGGER:-P{remind}D", "END:VALARM", "END:VEVENT"])
     for s in r["subs"]:
+        o = s.get("offer") if isinstance(s.get("offer"), dict) else None
+        if o and parse_date(o.get("ends")) and o["ends"] > r["today"] and s["status"] in LIVE:
+            event(f"{s['id']}-offer", o["ends"][:10], f"{s['name']} discount ends",
+                  f"Back to {money(s['currency'], s['amount'])}. Ask for a new offer or cancel before today.")
         if s["status"] == "trial" and s.get("trialEnds"):
             event(f"{s['id']}-trial", s["trialEnds"], f"{s['name']} trial ends", f"Cancel before today or it converts to {money(s['currency'], s['amount'])}.")
         elif s["status"] in LIVE and s.get("nextRenewal"):
@@ -317,6 +423,7 @@ def main(argv):
         print(__doc__)
         return 0 if argv else 1
     today, days, md, path, ics_path = date.today(), 30, False, None, None
+    cancel_id, want = None, "cancel"
     it = iter(argv)
     for a in it:
         if a == "--today":
@@ -325,6 +432,10 @@ def main(argv):
             days = int(next(it, "30"))
         elif a == "--md":
             md = True
+        elif a == "--cancel":
+            cancel_id = next(it, None)
+        elif a == "--want":
+            want = next(it, "cancel")
         elif a == "--ics":
             ics_path = next(it, None)
         else:
@@ -332,6 +443,10 @@ def main(argv):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     r = build(data, today, days)
+    if cancel_id:
+        k = cancel_kit(r, cancel_id, "lower" if str(want).startswith(("lower", "neg", "disc")) else "cancel", today)
+        print(kit_md(k) if md else json.dumps(k, ensure_ascii=False, indent=1))
+        return 1 if k.get("error") else 0
     if ics_path:
         with open(ics_path, "w", encoding="utf-8", newline="") as f:
             f.write(ics(r, data.get("settings", {}) if isinstance(data, dict) else {}))

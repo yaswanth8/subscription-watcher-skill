@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-15)
+- **Cancel kit**: `subs.py --cancel ID --md` gives the route for how it's billed (`billedVia`: Apple, Google, Amazon, PayPal, carrier or direct), the paid-through date, the yearly saving and ready-to-say scripts: a chat or phone line, a written cancellation email, and a dispute note for a charge after cancelling.
+- **Negotiate instead**: `--want lower` adds a target price (about 40% off, or the lowest price ever paid), the user's leverage (years as a customer from `since`, a price hike, a rival's price from `competitor`) and a retention-offer script with one follow-up line.
+- **Discounts that expire**: an accepted retention offer goes in `offer` (`amount`, `ends`); totals use the discounted price until it ends, the review warns 30 days before ("ask again or cancel"), and the calendar file gets an event. The dashboard shows the discounted price and when it ends.
+- `references/cancelling.md` now covers retention tactics and where offers are common; corrected the cancel-online note (state laws, not an FTC rule). 3 new tests, 1 new eval.
+
 ## 1.1.0 (2026-12-10)
 - **Cost per use**: `usesPerMonth` gives `costPerUse`; at or above `settings.maxCostPerUse` (default 10) it becomes a "review" suggestion.
 - **Yearly plan switch**: `annualPrice` on a monthly subscription shows the yearly saving as a "switch" suggestion when they use it.

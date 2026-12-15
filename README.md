@@ -39,6 +39,8 @@ Worth a look
 - **Calendar reminders on any plan.** A `.ics` file with every renewal and trial end, with an alert a few days before.
 - **A private dashboard.** On plans with artifacts, your list lives on a **Subscriptions** dashboard: a 30-day renewal timeline, where the money goes by category, a monthly budget, and buttons to edit, pause or mark cancelled. Elsewhere, Claude gives you a short list to paste back next time.
 - **Reminders.** Where Claude can schedule tasks, a daily check tells you before anything renews. Otherwise, just say "check my subscriptions".
+- **Cancel or negotiate scripts.** For any subscription: where to cancel it, the date access ends, and word-for-word scripts for chat, phone or email. Want to keep it cheaper instead? You get a target price, your leverage (years as a customer, a price hike, a rival's price) and a retention-offer script.
+- **Discounts that expire.** Got 50% off for six months? It counts the discounted price and warns you before it ends, so you can ask again or cancel.
 - **Help cancelling, safely.** Claude tells you where it must be cancelled (Apple, Google Play, PayPal or the service itself), what you'd lose, and how to ask for a retention offer. **It never cancels or changes anything without your live "yes"**, and never asks for passwords or card numbers.
 
 Works on every Claude plan, Free included. Different currencies are totalled separately, never converted.
