@@ -160,5 +160,45 @@ class CancelAndOffers(unittest.TestCase):
         self.assertIn("Subject: Cancel my NYT subscription", md)
 
 
+class Decide(unittest.TestCase):
+    SUBS = [{"name": "Netflix", "amount": 18, "cycle": "monthly", "category": "streaming", "usage": "often", "nextRenewal": "2026-12-31"},
+            {"name": "Hulu", "amount": 10, "cycle": "monthly", "category": "streaming"},
+            {"name": "Max", "amount": 17, "cycle": "monthly", "category": "streaming"},
+            {"name": "Spotify", "amount": 12, "cycle": "monthly", "category": "music", "annualPrice": 120, "split": 2},
+            {"name": "Gym", "amount": 50, "cycle": "monthly", "status": "cancelled", "cancelledOn": "2026-06-15"},
+            {"name": "News", "amount": 20, "cycle": "monthly", "status": "cancelled"},
+            {"name": "Radio", "amount": 25, "cycle": "monthly", "offer": {"amount": 10, "start": "2026-06-15", "ends": "2027-06-15"}}]
+
+    def go(self, *args):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"subs": self.SUBS, "settings": {"currency": "USD"}}, f)
+        return run("subs.py", f.name, "--today", "2026-12-15", *args)
+
+    def test_what_if(self):
+        w = json.loads(self.go("--what-if", "hulu,Max,Disney", "--yearly", "spotify"))
+        self.assertEqual(w["totals"]["USD"]["savesPerYear"], 324 + 12)
+        self.assertEqual(w["unknown"], ["Disney"])
+
+    def test_rotate(self):
+        x = json.loads(self.go("--rotate", "streaming", "--keep", "netflix"))
+        self.assertEqual((x["stay"], x["yearlyNow"], x["savesPerYear"]), (["Netflix"], 324.0, 162.0))
+        self.assertEqual([m["name"] for m in x["schedule"][:3]], ["Hulu", "Max", "Hulu"])
+        self.assertEqual(x["schedule"][0]["month"], "2027-01")
+        self.assertIn("Needs two or more", self.go("--rotate", "music", "--md"))
+
+    def test_saved(self):
+        v = json.loads(self.go("--saved"))
+        got = {x["name"]: x["saved"] for x in v["rows"]}
+        self.assertAlmostEqual(got["Gym"], 300, delta=2)
+        self.assertAlmostEqual(got["Radio"], 90, delta=1)
+        self.assertEqual(v["undated"], ["News"])
+
+    def test_calendar_keeps_end_of_month_renewals(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, "r.ics")
+            self.go("--ics", p)
+            self.assertIn("BYMONTHDAY=28,29,30,31;BYSETPOS=-1", open(p).read())
+
+
 if __name__ == "__main__":
     unittest.main()

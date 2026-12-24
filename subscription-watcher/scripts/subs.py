@@ -7,6 +7,11 @@ Usage:
     python3 subs.py subs.json --cancel ID [--want cancel|lower] [--md]
                                                      a cancel-or-negotiate kit: route, paid-through date, what
                                                      is lost, a target price and ready-to-say scripts
+    python3 subs.py subs.json --what-if hulu,max [--yearly spotify] [--md]
+                                                     the new total if these are dropped (or moved to their yearly plan)
+    python3 subs.py subs.json --rotate streaming [--keep netflix] [--md]
+                                                     keep one at a time in a category instead of all of them
+    python3 subs.py subs.json --saved [--md]         what past cancellations and discounts have saved so far
 
 subs.json is either a list of subscriptions or {"subs": [...], "settings": {...}}.
 One subscription (only name, amount and cycle are required):
@@ -14,7 +19,8 @@ One subscription (only name, amount and cycle are required):
    "cycle": "monthly",                 # weekly | monthly | quarterly | yearly | "every 6 months"
    "nextRenewal": "2026-12-03",        # or "start": first charge date, and it is worked out
    "status": "active",                 # active | trial | paused | cancelling | cancelled
-   "trialEnds": null,                  # for a trial, amount is the price once the trial ends "category": "streaming", "usage": "rarely",   # often | sometimes | rarely | never
+   "trialEnds": null,                  # for a trial, amount is the price once the trial ends
+   "category": "streaming", "usage": "rarely",   # often | sometimes | rarely | never
    "priceHistory": [{"d": "2026-01-03", "amount": 15.49}, {"d": "2026-07-03", "amount": 17.99}],
    "cancelUrl": "https://...", "notes": "",
    "usesPerMonth": 2,                  # optional: cost per use is worked out
@@ -22,6 +28,7 @@ One subscription (only name, amount and cycle are required):
    "split": 4,                         # optional: people sharing the cost, the user included
    "billedVia": "apple",               # optional: apple | google | amazon | paypal | carrier | direct
    "since": "2021-04-01",              # optional: customer since (leverage when negotiating)
+   "cancelledOn": "2026-09-14",        # set when it is cancelled; --saved counts from here
    "competitor": {"name": "YouTube TV", "amount": 72.99},   # optional: a rival offer to cite
    "offer": {"amount": 8.99, "ends": "2027-03-01", "note": "retention, 50% off"}}
                                        # optional: an accepted discount; amount is the normal price
@@ -385,6 +392,113 @@ def kit_md(k):
     return "\n".join(out)
 
 
+# ---------- what-if, rotation, savings so far ----------
+
+def find(subs, key):
+    k = norm_name(key)
+    return next((s for s in subs if s["id"] == key or norm_name(s["id"]) == k or norm_name(s["name"]) == k), None)
+
+
+def what_if(r, drop, yearly):
+    live = [s for s in r["subs"] if s["status"] in LIVE]
+    res = {"changes": [], "unknown": [], "totals": {}}
+    for key, how in [(k, "drop") for k in drop] + [(k, "yearly") for k in yearly]:
+        s = find(live, key)
+        if not s or any(c["id"] == s["id"] for c in res["changes"]):
+            res["unknown"] += [] if s else [key]
+            continue
+        saves = s["yearly"]
+        if how == "yearly":
+            sw = next((w for w in r["switch"] if w["id"] == s["id"]), None)
+            if not sw:
+                res["unknown"].append(f"{s['name']} (no cheaper yearly price saved)")
+                continue
+            saves = round(sw["saves"] / max(1, int(s.get("split") or 1)), 2)
+        res["changes"].append({"id": s["id"], "name": s["name"], "how": how, "savesPerYear": saves, "currency": s["currency"]})
+    for cur, t in r["totals"].items():
+        cut = round(sum(c["savesPerYear"] for c in res["changes"] if c["currency"] == cur), 2)
+        res["totals"][cur] = {"monthlyNow": t["monthly"], "monthlyAfter": round((t["yearly"] - cut) / 12, 2),
+                              "yearlyNow": t["yearly"], "yearlyAfter": round(t["yearly"] - cut, 2), "savesPerYear": cut}
+    return res
+
+
+def what_if_md(w):
+    out = []
+    if w["changes"]:
+        out.append("If you " + ", ".join(f"{'drop' if c['how'] == 'drop' else 'move to yearly'} {c['name']}" for c in w["changes"]) + ":")
+        out += [f"- {money(c, t['monthlyNow'])} a month becomes {money(c, t['monthlyAfter'])}. That saves {money(c, t['savesPerYear'])} a year."
+                for c, t in w["totals"].items() if t["savesPerYear"]]
+    if w["unknown"]:
+        out.append("Not counted: " + ", ".join(w["unknown"]) + ".")
+    return "\n".join(out) or "Name the subscriptions to drop, separated by commas."
+
+
+def rotate(r, category, keep, today):
+    """Monthly plans in one category, taken one month each in turn. Yearly plans are paid already, so they stay."""
+    live = [s for s in r["subs"] if s["status"] in LIVE and str(s.get("category") or "").lower() == category.lower()]
+    kept_ids = {s["id"] for s in (find(live, k) for k in keep) if s}
+    turn = [s for s in live if s["id"] not in kept_ids and cycle_of(s.get("cycle")) == ("months", 1)]
+    turn.sort(key=lambda s: ({"often": 0, "sometimes": 1}.get(str(s.get("usage")).lower(), 2), s["name"]))
+    if len({s["currency"] for s in live}) > 1:
+        return {"error": "these are in different currencies"}
+    if len(turn) < 2:
+        return {"error": f"needs two or more monthly {category} subscriptions to rotate"}
+    now = round(sum(s["yearly"] for s in turn), 2)
+    after = round(now / len(turn), 2)
+    first = date(today.year, today.month, 1)
+    return {"category": category, "currency": turn[0]["currency"], "stay": [s["name"] for s in live if s not in turn],
+            "schedule": [{"month": add_months(first, i + 1, 1).isoformat()[:7], "name": turn[i % len(turn)]["name"],
+                          "amount": round(turn[i % len(turn)]["monthly"], 2)} for i in range(max(len(turn), 6))],
+            "yearlyNow": now, "yearlyAfter": after, "savesPerYear": round(now - after, 2)}
+
+
+def rotate_md(x):
+    if x.get("error"):
+        return x["error"][0].upper() + x["error"][1:] + "."
+    cur = x["currency"]
+    out = [f"One {x['category']} service at a time: {money(cur, x['yearlyNow'])} a year becomes about {money(cur, x['yearlyAfter'])}, saving {money(cur, x['savesPerYear'])}.", "",
+           "| Month | Have | Cost |", "|---|---|---:|"]
+    out += [f"| {m['month']} | {m['name']} | {money(cur, m['amount'])} |" for m in x["schedule"]]
+    if x["stay"]:
+        out += ["", f"Staying all year: {', '.join(x['stay'])}."]
+    out += ["", "Cancel each one right after its month starts so it does not renew. Check that rejoining keeps your price and watch list."]
+    return "\n".join(out)
+
+
+def saved(r, today):
+    rows, undated = [], []
+    for s in r["subs"]:
+        on = parse_date(s.get("cancelledOn"))
+        if s["status"] == "cancelled":
+            if not on:
+                undated.append(s["name"])
+            elif on <= today:
+                rows.append({"name": s["name"], "how": "cancelled", "since": on.isoformat(), "currency": s["currency"],
+                             "saved": round(s["yearly"] * (today - on).days / 365.25, 2)})
+        o = s.get("offer") if isinstance(s.get("offer"), dict) else None
+        start = parse_date(o.get("start")) if o else None
+        if start and start <= today and s["status"] != "cancelled":
+            end = min(parse_date(o.get("ends")) or today, today)
+            cyc = cycle_of(s.get("cycle"))
+            gap = (s["amount"] - float(o.get("amount") or s["amount"])) * per_month(*cyc) * 12 / max(1, int(s.get("split") or 1))
+            rows.append({"name": s["name"], "how": "discount", "since": start.isoformat(), "currency": s["currency"],
+                         "saved": round(max(gap, 0) * max((end - start).days, 0) / 365.25, 2)})
+    totals = {}
+    for x in rows:
+        totals[x["currency"]] = round(totals.get(x["currency"], 0) + x["saved"], 2)
+    return {"rows": sorted(rows, key=lambda x: -x["saved"]), "totals": totals, "undated": undated}
+
+
+def saved_md(v):
+    if not v["rows"]:
+        return "Nothing to count yet." + (f" Add a cancel date for {', '.join(v['undated'])}." if v["undated"] else "")
+    out = ["Saved so far: " + "; ".join(money(c, t) for c, t in v["totals"].items()) + "."]
+    out += [f"- {x['name']}: {money(x['currency'], x['saved'])} ({x['how']} since {x['since']})" for x in v["rows"]]
+    if v["undated"]:
+        out.append(f"No cancel date, not counted: {', '.join(v['undated'])}.")
+    return "\n".join(out)
+
+
 def _ics_text(t):
     return re.sub(r"([,;\\])", r"\\\1", str(t)).replace("\n", "\\n")
 
@@ -412,8 +526,12 @@ def ics(r, settings):
             event(f"{s['id']}-trial", s["trialEnds"], f"{s['name']} trial ends", f"Cancel before today or it converts to {money(s['currency'], s['amount'])}.")
         elif s["status"] in LIVE and s.get("nextRenewal"):
             c = ALIASES.get(str(s.get("cycle") or "monthly").lower(), str(s.get("cycle") or "monthly").lower())
+            rr = rule.get(c)
+            anchor = int(s.get("billingDay") or 1)
+            if rr and "MONTHLY" in rr and anchor > 28:  # a plain monthly rule skips months without a 29th, 30th or 31st
+                rr += f";BYMONTHDAY={','.join(str(d) for d in range(28, anchor + 1))};BYSETPOS=-1"
             event(s["id"], s["nextRenewal"], f"{s['name']} renews {money(s['currency'], s['amount'])}",
-                  "Keep it, or cancel before this date.", rule.get(c))
+                  "Keep it, or cancel before this date.", rr)
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
 
@@ -423,7 +541,9 @@ def main(argv):
         print(__doc__)
         return 0 if argv else 1
     today, days, md, path, ics_path = date.today(), 30, False, None, None
-    cancel_id, want = None, "cancel"
+    cancel_id, want, view = None, "cancel", None
+    names = {"--what-if": [], "--yearly": [], "--keep": []}
+    category = None
     it = iter(argv)
     for a in it:
         if a == "--today":
@@ -434,6 +554,13 @@ def main(argv):
             md = True
         elif a == "--cancel":
             cancel_id = next(it, None)
+        elif a in names:
+            view = "what-if" if a != "--keep" else view
+            names[a] = [x.strip() for x in next(it, "").split(",") if x.strip()]
+        elif a == "--rotate":
+            view, category = "rotate", next(it, "")
+        elif a == "--saved":
+            view = "saved"
         elif a == "--want":
             want = next(it, "cancel")
         elif a == "--ics":
@@ -443,6 +570,12 @@ def main(argv):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     r = build(data, today, days)
+    if view:
+        res, fmt = {"what-if": lambda: (what_if(r, names["--what-if"], names["--yearly"]), what_if_md),
+                    "rotate": lambda: (rotate(r, category, names["--keep"], today), rotate_md),
+                    "saved": lambda: (saved(r, today), saved_md)}[view]()
+        print(fmt(res) if md else json.dumps(res, ensure_ascii=False, indent=1))
+        return 0
     if cancel_id:
         k = cancel_kit(r, cancel_id, "lower" if str(want).startswith(("lower", "neg", "disc")) else "cancel", today)
         print(kit_md(k) if md else json.dumps(k, ensure_ascii=False, indent=1))

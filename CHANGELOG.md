@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 (2026-12-24)
+- **What if**: `subs.py --what-if hulu,max` shows the new monthly and yearly total before you cancel anything; `--yearly` tests moving to a yearly plan.
+- **Rotation**: `--rotate streaming` keeps one service at a time instead of all of them, with the saving.
+- **Saved so far**: `--saved` adds up what past cancellations and discounts have saved. The dashboard now stamps the cancel date.
+- **Fixed**: calendar reminders for renewals on the 29th to 31st skipped shorter months.
+- Shorter instructions; new tests, 1 new eval; README version line corrected.
+
 ## 1.2.0 (2026-12-15)
 - **Cancel kit**: `subs.py --cancel ID --md` gives the route for how it's billed (`billedVia`: Apple, Google, Amazon, PayPal, carrier or direct), the paid-through date, the yearly saving and ready-to-say scripts: a chat or phone line, a written cancellation email, and a dispute note for a charge after cancelling.
 - **Negotiate instead**: `--want lower` adds a target price (about 40% off, or the lowest price ever paid), the user's leverage (years as a customer from `since`, a price hike, a rival's price from `competitor`) and a retention-offer script with one follow-up line.
