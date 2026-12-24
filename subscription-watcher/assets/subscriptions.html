@@ -293,7 +293,7 @@ label { display: grid; gap: 4px; font-size: 0.72rem; color: var(--muted); text-t
       btn('Edit', () => { editing = editing === s.id ? null : s.id; render() });
       if (st === 'active' || st === 'trial') btn('Pause', () => patch(s.id, { status: 'paused' }, 'Paused'));
       if (st === 'paused') btn('Resume', () => patch(s.id, { status: 'active' }, 'Resumed'));
-      if (live) btn('I cancelled it', () => patch(s.id, { status: 'cancelling', nextRenewal: next ? iso(next) : s.nextRenewal || null }, 'Marked as cancelling. Access runs to the next date.'));
+      if (live) btn('I cancelled it', () => patch(s.id, { status: 'cancelling', cancelledOn: iso(today()), nextRenewal: next ? iso(next) : s.nextRenewal || null }, 'Marked as cancelling. Access runs to the next date.'));
       if (url) { const a = el('a', null, 'Cancel page'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.style.fontSize = '0.8rem'; a.style.color = 'var(--accent)'; acts.append(a) }
       const rm = btn('Remove', null, 'danger');
       rm.onclick = () => {

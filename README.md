@@ -1,6 +1,6 @@
 # Subscription Watcher: a Claude skill
 
-Version 1.1.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/subscription-watcher-skill/raw/main/dist/subscription-watcher.zip)
+Version 1.3.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/subscription-watcher-skill/raw/main/dist/subscription-watcher.zip)
 
 Paste your subscriptions, a screenshot of your App Store subscriptions page, or a bank statement, and Claude tells you what you really pay each month, what renews soon, which prices went up, and what's worth cancelling.
 
@@ -30,6 +30,8 @@ Worth a look
 - Netflix, Hulu and Max overlap ($44.97/month). Keeping one saves up to $323/year.
 ```
 
+- **What if I dropped it?** See your new total before cancelling, or test keeping one streaming service at a time.
+- **Savings so far.** Adds up what your cancellations and negotiated discounts have saved you.
 - **Reads what you already have.** A typed list, a screenshot, renewal emails, or a CSV export from your bank or card. Recurring charges are found for you; you just confirm the list.
 - **The real cost.** Weekly, every-2-weeks, quarterly and yearly plans are all turned into per month and per year, so a "$25 gym" shows up as the $54 a month it actually is.
 - **Renewals and trials.** Everything charging in the next 30 days, and free trials about to turn into paid plans, with the date to cancel by.

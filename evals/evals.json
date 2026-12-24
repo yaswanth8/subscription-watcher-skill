@@ -85,6 +85,19 @@
         "Includes a fallback: cancel if no offer",
         "Does not claim to have contacted SiriusXM or cancelled anything"
       ]
+    },
+    {
+      "id": 7,
+      "name": "what-if-drop",
+      "prompt": "I pay netflix 17.99, hulu 9.99, max 16.99 and spotify 11.99 monthly. what would I pay if I dropped hulu and max?",
+      "files": [],
+      "expected_output": "Gives the total now ($56.96) and after ($29.98) a month and the yearly saving ($323.76), and may offer rotation.",
+      "assertions": [
+        "States about $56.96 a month now",
+        "States about $29.98 a month after",
+        "States about $323.76 saved a year",
+        "Does not cancel anything"
+      ]
     }
   ]
 }
