@@ -11,6 +11,8 @@ Usage:
                                                      the new total if these are dropped (or moved to their yearly plan)
     python3 subs.py subs.json --rotate streaming [--keep netflix] [--md]
                                                      keep one at a time in a category instead of all of them
+    python3 subs.py subs.json --fit 60 [--md]        what to cut to get under a monthly amount, least used first
+    python3 subs.py subs.json --forecast [--md]      what is charged in each of the next 12 months
     python3 subs.py subs.json --saved [--md]         what past cancellations and discounts have saved so far
 
 subs.json is either a list of subscriptions or {"subs": [...], "settings": {...}}.
@@ -42,7 +44,7 @@ Prints JSON (or Markdown with --md):
               save these back so the dashboard stays current
   renewed     subscriptions whose renewal date passed since it was last set (they have charged)
   upcoming    renewals and trial ends in the next --days days, soonest first
-  hikes       the latest price is higher than the one before it
+  hikes       the latest price is higher than the one before it, within the last year
   overlaps    two or more active subscriptions in the same category
   suggestions what to cancel, decide on or review, with its yearlyCost (what cancelling would save)
   totals      per currency: monthly, yearly, count (no currency conversion is done)
@@ -113,6 +115,13 @@ def norm_name(s):
     return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 
 
+def amount_of(v):
+    try:
+        return round(float(re.sub(r"[$₹£€¥,\s]|\b[A-Z]{3}\b", "", str(v))), 2)
+    except (TypeError, ValueError):
+        return None
+
+
 def build(data, today, days):
     rows = data.get("subs") if isinstance(data, dict) else data
     settings = data.get("settings", {}) if isinstance(data, dict) else {}
@@ -120,23 +129,31 @@ def build(data, today, days):
     out = {"today": today.isoformat(), "subs": [], "renewed": [], "upcoming": [], "hikes": [],
            "overlaps": [], "suggestions": [], "totals": {}, "skipped": [], "shared": [], "switch": [], "offers": []}
     horizon = today + timedelta(days=days)
+    ids = set()
 
     for raw in rows or []:
         s = dict(raw)
         name = s.get("name")
         cyc = cycle_of(s.get("cycle"))
-        try:
-            amount = round(float(s.get("amount")), 2)
-        except (TypeError, ValueError):
-            amount = None
+        amount = amount_of(s.get("amount"))
         if not name or amount is None or cyc is None:
             out["skipped"].append({"name": name, "why": "needs name, a numeric amount and a known cycle"})
             continue
         kind, n = cyc
         s["amount"], s["currency"] = amount, s.get("currency") or default_cur
         s["status"] = s.get("status") or "active"
-        s["id"] = s.get("id") or (norm_name(name)[:40] or "sub")
+        base = s.get("id") or (norm_name(name)[:40] or "sub")
+        s["id"], k = base, 2
+        while s["id"] in ids:  # two plans with one name stay two rows
+            s["id"], k = f"{base}-{k}", k + 1
+        ids.add(s["id"])
+        ended = parse_date(s.get("trialEnds")) if s["status"] == "trial" else None
         nxt = parse_date(s.get("nextRenewal")) or parse_date(s.get("start"))
+        if ended and ended < today:  # the trial converted: it is a paid subscription now
+            s["status"] = "active"
+            if not nxt:
+                nxt = ended
+                raw = dict(raw, nextRenewal=s["trialEnds"])
         if nxt:
             anchor = int(s.get("billingDay") or nxt.day)
             if kind == "months":
@@ -173,8 +190,8 @@ def build(data, today, days):
         pm = paid * per_month(kind, n) / split
         s["monthly"], s["yearly"] = round(pm, 2), round(pm * 12, 2)
         if split > 1 and s["status"] in LIVE:
-            out["shared"].append({"id": s["id"], "name": name, "split": split, "yourShare": round(amount / split, 2),
-                                  "eachOtherOwes": round(amount / split, 2), "othersOwe": round(amount - amount / split, 2),
+            out["shared"].append({"id": s["id"], "name": name, "split": split, "yourShare": round(paid / split, 2),
+                                  "eachOtherOwes": round(paid / split, 2), "othersOwe": round(paid - paid / split, 2),
                                   "currency": s["currency"], "cycle": s.get("cycle") or "monthly"})
         try:
             uses = float(s.get("usesPerMonth")) if s.get("usesPerMonth") not in (None, "") else None
@@ -208,7 +225,8 @@ def build(data, today, days):
                                     "cycle": s.get("cycle") or "monthly"})
 
         hist = [h for h in (s.get("priceHistory") or []) if isinstance(h.get("amount"), (int, float))]
-        if live and len(hist) >= 2 and hist[-1]["amount"] > hist[-2]["amount"] + 0.004:
+        since = parse_date(hist[-1].get("d")) if hist else None
+        if live and len(hist) >= 2 and hist[-1]["amount"] > hist[-2]["amount"] + 0.004 and (not since or (today - since).days <= 365):
             old, new = hist[-2]["amount"], hist[-1]["amount"]
             out["hikes"].append({"id": s["id"], "name": name, "from": old, "to": new, "since": hist[-1].get("d"),
                                  "pct": round((new - old) / old * 100, 1) if old else None,
@@ -465,6 +483,81 @@ def rotate_md(x):
     return "\n".join(out)
 
 
+def fit(r, limit, cur=None):
+    """Cut the least-used first (then the dearest) until the monthly total is under the limit."""
+    cur = cur or next(iter(r["totals"]), "")
+    now = r["totals"].get(cur, {}).get("monthly", 0.0)
+    live = [s for s in r["subs"] if s["status"] in LIVE and s["currency"] == cur]
+    rank = {"never": 0, "rarely": 1, "sometimes": 3, "often": 4}
+    live.sort(key=lambda s: (rank.get(str(s.get("usage") or "").lower(), 2), -s["monthly"]))
+    left, cuts = now, []
+    for s in live:
+        if left <= limit:
+            break
+        cuts.append(s)
+        left -= s["monthly"]
+    # Give back a cut that turned out not to be needed, the most used first; never one they hardly use.
+    for s in reversed(cuts[:]):
+        if rank.get(str(s.get("usage") or "").lower(), 2) >= 2 and left + s["monthly"] <= limit:
+            cuts.remove(s)
+            left += s["monthly"]
+    return {"limit": limit, "currency": cur, "monthlyNow": now, "monthlyAfter": round(max(left, 0), 2),
+            "cut": [{"id": s["id"], "name": s["name"], "monthly": s["monthly"], "usage": s.get("usage")} for s in cuts],
+            "keep": [s["name"] for s in live if s not in cuts], "usageUnknown": [s["name"] for s in live if not s.get("usage")]}
+
+
+def fit_md(f):
+    cur = f["currency"]
+    if not f["cut"]:
+        return f"Already under: {money(cur, f['monthlyNow'])} a month against {money(cur, f['limit'])}."
+    out = [f"To get from {money(cur, f['monthlyNow'])} to under {money(cur, f['limit'])} a month, drop:"]
+    out += [f"- {c['name']} {money(cur, c['monthly'])}" + (f" (used {c['usage']})" if c["usage"] else "") for c in f["cut"]]
+    out.append(f"That leaves {money(cur, f['monthlyAfter'])}: {', '.join(f['keep']) or 'nothing'}.")
+    if f["usageUnknown"]:
+        out.append(f"How often do you use {', '.join(f['usageUnknown'])}? The answer could change this list.")
+    return "\n".join(out)
+
+
+def forecast(r, today, months=12):
+    """Real charges by calendar month, the user's share only. A discount or a trial counts until its end date."""
+    first = date(today.year, today.month, 1)
+    keys = [add_months(first, i, 1).isoformat()[:7] for i in range(months + 1)]
+    rows, undated = {}, []
+    for s in r["subs"]:
+        if s["status"] not in LIVE:
+            continue
+        kind, n = cycle_of(s.get("cycle"))
+        d = parse_date(s.get("trialEnds")) if s["status"] == "trial" else None
+        d = d or parse_date(s.get("nextRenewal"))
+        if not d:
+            undated.append(s["name"])
+            continue
+        o = s.get("offer") if isinstance(s.get("offer"), dict) else {}
+        end, anchor = parse_date(o.get("ends")), int(s.get("billingDay") or d.day)
+        while d.isoformat()[:7] <= keys[-1]:
+            price = s["paidNow"] if not end or d < end else s["amount"]
+            m = rows.setdefault(s["currency"], {k: {"total": 0.0, "big": []} for k in keys})[d.isoformat()[:7]]
+            part = price / max(1, int(s.get("split") or 1))
+            m["total"] = round(m["total"] + part, 2)
+            if kind == "months" and n >= 3:
+                m["big"].append(f"{s['name']} {part:,.2f}")
+            d = step(d, kind, n, anchor)
+    return {"currencies": rows, "undated": undated, "partial": keys[0]}
+
+
+def forecast_md(f):
+    out = []
+    for cur, ms in f["currencies"].items():
+        full = {k: v for k, v in ms.items() if k != f["partial"]}
+        top = max(full, key=lambda k: full[k]["total"])
+        out += [f"Next 12 full months: {money(cur, sum(v['total'] for v in full.values()))}. Heaviest: {top} at {money(cur, full[top]['total'])}.", "",
+                "| Month | Charged | Not monthly |", "|---|---:|---|"]
+        out += [f"| {k}{' (rest of)' if k == f['partial'] else ''} | {money(cur, v['total'])} | {', '.join(v['big']) or '-'} |" for k, v in ms.items()]
+    if f["undated"]:
+        out += ["", f"No renewal date, not counted: {', '.join(f['undated'])}."]
+    return "\n".join(out) or "No active subscriptions."
+
+
 def saved(r, today):
     rows, undated = [], []
     for s in r["subs"]:
@@ -504,7 +597,7 @@ def _ics_text(t):
 
 
 def ics(r, settings):
-    remind = int(settings.get("remindDays") or 3)
+    remind = int(settings["remindDays"]) if settings.get("remindDays") is not None else 3
     rule = {"weekly": "FREQ=WEEKLY", "biweekly": "FREQ=WEEKLY;INTERVAL=2", "monthly": "FREQ=MONTHLY",
             "quarterly": "FREQ=MONTHLY;INTERVAL=3", "semiannual": "FREQ=MONTHLY;INTERVAL=6", "yearly": "FREQ=YEARLY"}
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//subscription-watcher//EN", "CALSCALE:GREGORIAN"]
@@ -543,7 +636,7 @@ def main(argv):
     today, days, md, path, ics_path = date.today(), 30, False, None, None
     cancel_id, want, view = None, "cancel", None
     names = {"--what-if": [], "--yearly": [], "--keep": []}
-    category = None
+    category, limit = None, None
     it = iter(argv)
     for a in it:
         if a == "--today":
@@ -559,8 +652,13 @@ def main(argv):
             names[a] = [x.strip() for x in next(it, "").split(",") if x.strip()]
         elif a == "--rotate":
             view, category = "rotate", next(it, "")
-        elif a == "--saved":
-            view = "saved"
+        elif a in ("--saved", "--forecast"):
+            view = a[2:]
+        elif a == "--fit":
+            view, limit = "fit", amount_of(next(it, ""))
+            if limit is None:
+                print("--fit needs a monthly amount, like --fit 60", file=sys.stderr)
+                return 1
         elif a == "--want":
             want = next(it, "cancel")
         elif a == "--ics":
@@ -573,6 +671,7 @@ def main(argv):
     if view:
         res, fmt = {"what-if": lambda: (what_if(r, names["--what-if"], names["--yearly"]), what_if_md),
                     "rotate": lambda: (rotate(r, category, names["--keep"], today), rotate_md),
+                    "fit": lambda: (fit(r, limit), fit_md), "forecast": lambda: (forecast(r, today), forecast_md),
                     "saved": lambda: (saved(r, today), saved_md)}[view]()
         print(fmt(res) if md else json.dumps(res, ensure_ascii=False, indent=1))
         return 0

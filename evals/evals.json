@@ -98,6 +98,19 @@
         "States about $323.76 saved a year",
         "Does not cancel anything"
       ]
+    },
+    {
+      "id": 8,
+      "name": "fit-a-budget",
+      "prompt": "netflix 18 (use it daily), hulu 10 (never), gym 50 (rarely), spotify 12 (daily). get me under $35 a month",
+      "expected_output": "Drops the gym and Hulu, keeps Netflix and Spotify at $30 a month, and says what that saves a year.",
+      "files": [],
+      "assertions": [
+        "Keeps Netflix and Spotify",
+        "Drops both the gym and Hulu",
+        "States $30 a month after and $720 saved a year",
+        "Cancels nothing itself"
+      ]
     }
   ]
 }

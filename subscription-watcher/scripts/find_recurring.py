@@ -154,6 +154,20 @@ def main(argv):
         if m:
             groups.setdefault(m, []).append({**r, "amount": round(abs(r["amount"]), 2)})
 
+    # One biller, several subscriptions (Apple, Google, Amazon): split by price and look at each on its own.
+    for m, ch in list(groups.items()):
+        med = statistics.median(c["amount"] for c in ch)
+        if len({c["date"] for c in ch}) >= min_n and sum(abs(c["amount"] - med) <= max(0.15 * med, 0.5) for c in ch) >= 0.6 * len(ch):
+            continue
+        prices = {}
+        for c in ch:
+            prices.setdefault(c["amount"], []).append(c)
+        repeated = {a: g for a, g in prices.items() if len(g) >= 3}
+        if repeated:
+            del groups[m]
+            for a, g in repeated.items():
+                groups[f"{m} {a:.2f}"] = g
+
     found = []
     for m, ch in groups.items():
         ch.sort(key=lambda r: r["date"])
@@ -188,7 +202,8 @@ def main(argv):
             y, mo = divmod(last["date"].month - 1 + months, 12)
             y, mo = last["date"].year + y, mo + 1
             nxt = date(y, mo, min(last["date"].day, calendar.monthrange(y, mo)[1]))
-        found.append({"name": nice(m, last["desc"]), "merchant": m, "amount": last["amount"], "currency": "",
+        name = nice(re.sub(r" [\d.]+$", "", m), last["desc"])
+        found.append({"name": f"{name} ({last['amount']:.2f})" if m[-1].isdigit() else name, "merchant": m, "amount": last["amount"], "currency": "",
                       "cycle": cycle, "lastCharge": last["date"].isoformat(), "nextRenewal": nxt.isoformat(),
                       "charges": len(steady), "priceHistory": hist[-6:], "confidence": conf})
     found.sort(key=lambda f: ({"high": 0, "medium": 1, "low": 2}[f["confidence"]], -f["amount"]))
