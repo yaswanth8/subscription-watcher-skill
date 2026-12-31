@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 (2026-12-31)
+- **Fit a budget**: `--fit 60` picks what to drop to get under a monthly number, least used first, and never offers to keep something unused over something used.
+- **Year ahead**: `--forecast` shows real charges month by month, so yearly renewals and ending trials don't surprise you.
+- **Fixed**: a trial that had already converted still showed as a trial; price rises from years ago were reported as new; shared plans ignored a discount when splitting; one biller with several prices (Apple, Google) was merged into one wrong line.
+- Shorter instructions; 6 back-test cases in `tests/test_backtest.py`, 1 new eval.
+
 ## 1.3.0 (2026-12-24)
 - **What if**: `subs.py --what-if hulu,max` shows the new monthly and yearly total before you cancel anything; `--yearly` tests moving to a yearly plan.
 - **Rotation**: `--rotate streaming` keeps one service at a time instead of all of them, with the saving.
